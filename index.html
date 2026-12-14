@@ -1,0 +1,1696 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>農業物流 持続可能性シミュレータ</title>
+<meta name="claude:search" content="農場・倉庫・市場をトラックと鉄道でつないだネットワーク上で、7種類の作物の種子・肥料・作物・加工品・飼料・畜産物の流れと、季節・気象・水・土壌養分・エネルギー・肥料原料・経済と労働を日単位で動かす持続可能性シミュレータ。地図上で気温・降水・標高や作物の適性を見ながら施設を置き、栄養素別・食品別の供給率と持続率、資源の持続年数、温室効果ガス、農家の収支、自給率を比べられる。モンテカルロと感度分析、CSVでの地域データ読み込みとJSONでの保存もできる。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1510);--ink:light-dark(#13201a,#e5eee8);--mute:light-dark(#5b6c62,#9db1a4);--band:light-dark(#16402b,#0a2416);--bink:#f1f7f2;--panel:light-dark(#f2f6f1,#15221a);--line:light-dark(#c8d3cb,#2d4135);--seed:light-dark(#d99a1e,#f0b541);--chem:light-dark(#6c4ee6,#9d86ff);--comp:light-dark(#8a5a2b,#c99157);--crop:light-dark(#2f8f3e,#5cc46b);--alert:light-dark(#d9461f,#ff7a52);--w:light-dark(#33404a,#b5c3cd);--m:light-dark(#245a9c,#7fb2f0);--ac:light-dark(#1b9fc6,#5fd0f2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Hiragino Sans","Yu Gothic UI","Yu Gothic","Meiryo","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.15;margin:0}
+h2{font-size:24px;font-weight:900}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:3px solid var(--seed);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+section.wrap{padding-block:32px}
+.scroll{overflow-x:auto}
+.note{font-size:13px;color:var(--mute);margin:4px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:start;padding:6px 8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:middle}
+th{font-weight:700;color:var(--mute);white-space:nowrap}
+#tCrop{min-width:520px}#tFood td:first-child,#tFood td:nth-child(2),#tCrop td:first-child,#tParam td:first-child{white-space:nowrap}#tParam{min-width:1100px}
+.mb{display:flex;align-items:center;gap:8px;min-width:120px}.mb i{flex:1;height:10px;background:var(--panel);border-radius:3px;overflow:hidden;position:relative}.mb i b{position:absolute;inset:0 auto 0 0;border-radius:3px}.mb span{min-width:3.2em;text-align:end;font-weight:700}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:var(--bink);padding:24px 0 20px}
+header h1{font-size:clamp(28px,4.4vw,46px);font-weight:900}
+header p{margin:8px 0 18px;max-width:66ch;opacity:.86}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:1px;background:rgba(255,255,255,.18);border-radius:10px;overflow:hidden}
+.kpi div{background:var(--band);padding:10px 12px}
+.kpi b{display:block;font-size:26px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px;opacity:.8}
+.kpi .big b{font-size:34px;color:#ffd36b}
+</style>
+<header>
+ <div class="wrap">
+  <h1>種子・肥料・作物を運ぶ<br>農業物流ネットワークの持続可能性</h1>
+  <p>気温・降水量・標高が地図上でなめらかに変わる地域で、7種類の作物の種子を全農場へ行き渡らせながら、肥料原料と化石資源・再エネの使い方が食料と栄養の供給をどこまで支え続けられるかをシミュレートします。</p>
+  <div class="kpi" id="kpi"></div>
+ </div>
+</header>
+
+<style>
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding-top:20px}
+@media(min-width:940px){.stage{grid-template-columns:minmax(0,1fr) 340px}}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.bar select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 10px}
+.mapbox{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+#map{display:block;width:100%;height:clamp(400px,62vh,660px);touch-action:none;cursor:pointer}
+#tip{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--ink);background:var(--bg);padding:4px 10px;border-radius:6px;border:1px solid var(--line);max-width:calc(100% - 24px)}
+#lg{position:absolute;right:12px;top:10px;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:170px}
+#lg i{display:block;height:8px;border-radius:2px;margin:4px 0 2px}
+#lg div{display:flex;justify-content:space-between;color:var(--mute)}
+#lg[hidden]{display:none}
+.lay{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.lay button{min-height:36px;font-size:14px;padding:0 12px}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:6px}
+.key i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.side details{border-top:1px solid var(--line);padding:10px 0}
+.side summary{font-weight:900;cursor:pointer;min-height:32px;display:flex;align-items:center}
+.ctl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;margin:10px 0 4px;font-size:14px}
+.ctl output{font-weight:700;font-variant-numeric:tabular-nums}
+.ctl input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--crop);height:28px}
+.ctl select{grid-column:1/-1;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 8px}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14px}
+.chk input{width:22px;height:22px;accent-color:var(--crop)}
+.pre{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.pre button{flex:1 1 140px;font-size:15px}
+</style>
+<main class="wrap">
+ <div class="stage">
+  <div>
+   <div class="bar">
+    <button id="play" class="on">一時停止</button>
+    <button id="step">1日進める</button>
+    <select id="spd" aria-label="速度">
+     <option value="0.5">0.5日/秒</option><option value="1">1日/秒</option><option value="3" selected>3日/秒</option><option value="10">10日/秒</option><option value="30">30日/秒</option><option value="80">80日/秒</option>
+    </select>
+    <button id="reset">リセット</button>
+    <span style="flex:1"></span>
+    <button id="mSel" class="on">選択・移動</button>
+    <button id="mRoad">道路を編集</button>
+    <button id="mAdd">施設を追加</button>
+    <select id="roadT" aria-label="追加する路線" hidden><option value="road">道路</option><option value="rail">鉄道</option></select>
+    <select id="addT" aria-label="追加する施設" hidden><option value="F">農場</option><option value="W">倉庫</option><option value="M">市場</option></select>
+   </div>
+   <div class="mapbox"><canvas id="map" tabindex="0" aria-label="ネットワーク地図"></canvas><div id="lg"></div><div id="tip"></div></div>
+   <div class="lay" id="lay"><span class="note" style="align-self:center">地図の背景：</span></div>
+   <div class="key" id="key"></div>
+  </div>
+  <aside class="side">
+   <h3 style="font-size:18px;margin-bottom:6px">シナリオ</h3>
+   <div class="pre" id="pre"></div>
+   <div id="ctls"></div>
+  </aside>
+ </div>
+</main>
+
+<style>
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:28px}
+.big3{font-size:15px;margin:6px 0 14px;max-width:70ch}
+</style>
+<section class="wrap" id="nutri">
+ <h2>栄養と作物の供給率・持続率</h2>
+ <p class="big3">供給率は直近60日に市場で消費できた量÷需要。持続率（最初の収穫後に算出）は供給率に「再生可能な投入（再エネ・堆肥・窒素固定・維持された土壌）で賄えた割合」を掛けたもので、化石資源や鉱石が尽きても残る供給の目安です。</p>
+ <div class="two">
+  <div><h3 style="font-size:18px;margin-bottom:8px">栄養素別（1人1日あたり）</h3><table class="stack" id="tNut"><thead><tr><th>栄養素</th><th>目安量</th><th>供給量</th><th>供給率</th><th>持続率</th></tr></thead><tbody></tbody></table></div>
+  <div><h3 style="font-size:18px;margin-bottom:8px">食品別</h3><div class="scroll"><table id="tFood" style="min-width:560px"><thead><tr><th>食品</th><th>原料</th><th>需要 t/日</th><th>供給率</th><th>持続率</th></tr></thead><tbody></tbody></table></div>
+  <h3 style="font-size:18px;margin:18px 0 8px">作物別（食用・加工・飼料を合わせた需要）</h3><div class="scroll"><table id="tCrop"><thead><tr><th>作物</th><th>需要 t/日</th><th>栽培可能／種子保有の農場</th><th>作付 ha</th><th>在庫 t</th></tr></thead><tbody></tbody></table></div>
+  <p id="feedLine" class="note" style="font-size:14px;margin-top:10px"></p></div>
+ </div>
+</section>
+
+<style>
+#tSuit{min-width:760px}#tSuit td{text-align:center;padding:4px}#tSuit td:first-child,#tSuit th:first-child{text-align:start;white-space:nowrap}
+#tSuit td.c{font-weight:700;border-radius:4px}#tSuit td.cur{outline:2.5px solid var(--ink);outline-offset:-3px}
+#tSuit tr{cursor:pointer}#tSuit tbody tr:hover{background:var(--panel)}
+</style>
+<section class="wrap" id="suitSec">
+ <h2>農場ごとの作物適合率</h2>
+ <p class="big3">各農場の気温・降水量・標高から計算した作物ごとの適合率です。最低適性（<span id="msv"></span>）以上なら栽培できます。濃い色ほど適合し、黒枠は現在育てている作物、点線枠は準備中の作物です。行をクリックすると地図でその農場を選びます。</p>
+ <div class="scroll"><table id="tSuit"><thead></thead><tbody></tbody></table></div>
+</section>
+
+<style>
+.eb{display:grid;grid-template-columns:9em minmax(0,1fr) 5.5em;gap:6px 10px;align-items:center;font-size:14px;margin-top:10px}
+.eb div.t{height:14px;background:var(--panel);border-radius:3px;overflow:hidden}
+.eb div.t i{display:block;height:100%}
+.eb span:last-child{text-align:end;font-variant-numeric:tabular-nums}
+.eb .hd{grid-column:1/-1;font-weight:900;margin-top:8px}
+.ns{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:8px 10px;align-items:center;font-size:14px;margin-top:10px}
+.ns .s{display:flex;height:18px;border-radius:3px;overflow:hidden;background:var(--panel)}
+.ns .s i{height:100%}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin-top:8px}
+</style>
+<style>
+.ek{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.ek div{background:var(--panel);border-radius:10px;padding:10px 12px}
+.ek b{display:block;font-size:24px;font-weight:900;font-variant-numeric:tabular-nums}
+.ek span{font-size:13px;color:var(--mute)}
+#tFarm{min-width:760px}#tFarm td:first-child{white-space:nowrap}
+</style>
+<section class="wrap" id="econ">
+ <h2>経済と労働</h2>
+ <p class="big3">価格は不足するほど上がり（感応度で調整）、化石燃料と肥料は資源が減るほど高くなります。農場は収穫と畜産物を売り、種子・肥料・飼料・燃料・電力・人件費・固定費（1 haあたり年15万円）を払います。働き手の数が作付面積の上限を決めます。</p>
+ <div class="ek" id="ek"></div>
+ <div class="two">
+  <div><h3 style="font-size:18px;margin-bottom:8px">農場の収支</h3><div class="scroll"><table id="tFarm"><thead><tr><th>農場</th><th>作物・家畜</th><th>働き手</th><th>作付上限（労働）</th><th>直近1年の利益</th><th>今年の売上</th><th>今年の費用</th><th>状態</th></tr></thead><tbody></tbody></table></div></div>
+  <div><h3 style="font-size:18px;margin-bottom:8px">価格</h3><div class="scroll"><table id="tPrice"><thead><tr><th>品目</th><th>基準</th><th>現在</th><th>倍率</th></tr></thead><tbody></tbody></table></div></div>
+ </div>
+</section>
+
+<section class="wrap" id="res">
+ <h2>肥料とエネルギーの持続性</h2>
+ <div class="two" style="margin-top:14px">
+  <div>
+   <h3 style="font-size:18px">資源の残量と持続年数</h3>
+   <table class="stack" id="tRes" style="margin-top:8px"><thead><tr><th>資源</th><th>残量</th><th>年間消費</th><th>持続年数</th><th>主な用途</th></tr></thead><tbody></tbody></table>
+   <p id="fertLine" class="note" style="font-size:14px;margin-top:12px"></p>
+   <h3 style="font-size:18px;margin-top:20px">作物に届いた養分の出どころ（直近120日）</h3>
+   <div class="ns" id="nsrc"></div>
+   <div class="leg" id="nleg"></div>
+   <h3 style="font-size:18px;margin-top:20px">土壌の養分と炭素</h3>
+   <p id="soilLine" style="font-size:14px;margin:6px 0"></p>
+   <div class="scroll"><table id="tSoil" style="min-width:560px"><thead><tr><th>農場</th><th>N kg/ha</th><th>P kg/ha</th><th>K kg/ha</th><th>土壌炭素 t/ha</th><th>直近作の窒素溶脱 kg/ha</th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div>
+   <h3 style="font-size:18px">エネルギー収支（直近30日）</h3>
+   <div class="eb" id="ebal"></div>
+   <h3 style="font-size:18px;margin-top:20px">輸送の速さ</h3>
+   <p id="trLine" style="font-size:14px;margin:6px 0"></p>
+  </div>
+ </div>
+</section>
+
+<style>
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px;margin-top:14px}
+.ch{background:var(--panel);border-radius:10px;padding:12px 12px 6px}
+.ch h3{font-size:15px;font-weight:700}
+.ch h3 b{float:right;font-size:20px;font-weight:900;font-variant-numeric:tabular-nums}
+.ch canvas{display:block;width:100%;height:120px;margin-top:6px}
+.ch p{font-size:13px;color:var(--mute);margin:2px 0 4px}
+</style>
+<section class="wrap">
+ <h2>指標の推移</h2>
+ <div class="charts" id="charts"></div>
+</section>
+
+<style>
+#detail h3{font-size:22px;font-weight:900}
+#log{list-style:none;padding:0;margin:12px 0 0;max-height:380px;overflow:auto;font-size:14px}
+#log li{padding:6px 0;border-bottom:1px solid var(--line)}
+#log li b{display:inline-block;min-width:4.5em;color:var(--mute);font-weight:400}
+#log li.seed::before,#log li.warn::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--seed);margin-right:6px}
+#log li.warn::before{background:var(--alert)}
+.dctl{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:10px 0}
+.dctl select{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 8px}
+.ok{color:var(--crop);font-weight:700}.ng{color:var(--alert);font-weight:700}.mid{color:var(--ac);font-weight:700}
+</style>
+<section class="wrap">
+ <div class="two">
+  <div id="detail"><h2>地点の詳細</h2><p class="note">地図上の農場・倉庫・市場をクリックすると、気候・設備・在庫を表示し、作付けや設備を変更できます。</p></div>
+  <div><h2>出来事</h2><ul id="log"></ul></div>
+ </div>
+</section>
+
+<style>
+.tor{display:grid;grid-template-columns:11em minmax(0,1fr) minmax(0,1fr) 7em;gap:6px 8px;align-items:center;font-size:14px;margin-top:10px}
+.tor .l{display:flex;justify-content:flex-end;height:14px}.tor .r{height:14px}
+.tor .l i,.tor .r i{display:block;height:100%;border-radius:2px}
+.tor .hd{font-weight:700;color:var(--mute);font-size:13px}
+</style>
+<section class="wrap" id="unc">
+ <h2>不確実性と感度</h2>
+ <p class="big3">同じ地図と設定で、天気・災害・輸入途絶などの乱数だけを変えて何回も実行し、結果のばらつきを見ます（モンテカルロ）。感度分析では、データの裏付けが弱い定数を1つずつ±20%動かし、2年後の指標がどれだけ変わるかを比べます。実行中は地図のシミュレーションを止めます。</p>
+ <div class="two">
+  <div>
+   <div class="bar"><label>回数 <select id="mcN"><option>5</option><option selected>10</option><option>20</option></select></label><label>期間 <select id="mcY"><option value="1">1年</option><option value="2" selected>2年</option><option value="3">3年</option></select></label><button id="mcGo">モンテカルロを実行</button><span id="mcSt" class="note"></span></div>
+   <div class="scroll"><table id="tMC" style="min-width:520px"><thead><tr><th>指標（最終年の平均）</th><th>平均</th><th>下位10%</th><th>上位10%</th><th>最小</th><th>最大</th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div>
+   <div class="bar"><button id="saGo">感度分析を実行（±20%、2年）</button><span id="saSt" class="note"></span></div>
+   <div class="tor" id="tor"></div>
+  </div>
+ </div>
+</section>
+
+<style>
+.up{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:12px}
+.up label{display:block;background:var(--panel);border-radius:10px;padding:12px;font-size:14px}
+.up input[type=file]{display:block;margin-top:8px;font-size:14px;max-width:100%}
+#dataSt{font-size:14px;margin:10px 0}
+#tpl{white-space:pre;font-size:13px;background:var(--panel);border-radius:8px;padding:10px;max-height:220px;overflow:auto}
+</style>
+<section class="wrap" id="data">
+ <h2>地域データの読み込みと保存</h2>
+ <p class="big3">実在の地域で試すときは、標高・気候のグリッドと施設の位置をCSVで読み込みます。座標はkm（x：東向き、y：南向き）か、緯度・経度（自動でkmに換算）。道路を省くと近い地点どうしを自動でつなぎます。今の地図と設定はJSONとしてコピーでき、あとで貼り付けて同じ状態から再開できます。</p>
+ <div class="up">
+  <label>地形・気候グリッド（CSV）<br><span class="note">列：x,y または 経度,緯度／標高／年平均気温／年降水量（気温・降水は省略可）</span><input type="file" id="fGrid" accept=".csv,text/csv"></label>
+  <label>施設（CSV）<br><span class="note">列：種類（農場・倉庫・市場）,名前,x,y または 経度,緯度／面積,人口（千人）,容量,灌漑,家畜,空調,加工,肥料工場,港（省略可）</span><input type="file" id="fNode" accept=".csv,text/csv"></label>
+  <label>道路（CSV・任意）<br><span class="note">列：起点,終点（施設の名前）,種類（道路・鉄道）</span><input type="file" id="fEdge" accept=".csv,text/csv"></label>
+  <label>シナリオ（JSON）<br><span class="note">「JSONをコピー」で保存したもの。ファイルか貼り付け</span><input type="file" id="fJson" accept=".json,application/json"></label>
+ </div>
+ <p id="dataSt"></p>
+ <div class="bar">
+  <button id="dBuild">読み込んだデータで地図を作る</button>
+  <button id="dFix">今の地図を固定（比較・分析にも使う）</button>
+  <button id="dReset">架空の地図に戻す</button>
+  <button id="dCopy">シナリオをJSONでコピー</button>
+  <button id="dTpl">CSVの見本を表示</button>
+ </div>
+ <textarea id="jsonIn" placeholder="ここにシナリオのJSONを貼り付けて「貼り付けたJSONを読み込む」" style="width:100%;min-height:80px;font:14px/1.4 monospace;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg);color:var(--ink)"></textarea>
+ <div class="bar" style="margin-top:8px"><button id="dPaste">貼り付けたJSONを読み込む</button></div>
+ <div id="tpl" hidden></div>
+</section>
+
+<section class="wrap">
+ <h2>シナリオ比較</h2>
+ <p class="note">同じ地図（同じ乱数）で3つのプリセットを3年間ずつ自動実行して比べます。現在の実行結果も記録できます。</p>
+ <div class="bar"><button id="cmp">3シナリオを3年間で比較</button><button id="rec">現在の結果を記録</button><span id="cmpst" class="note"></span></div>
+ <div class="scroll"><table id="cmpt"><thead><tr><th>シナリオ</th><th>日数</th><th>指数</th><th>全農場到達</th><th>栄養供給</th><th>栄養持続</th><th>土壌</th><th>再エネ</th><th>資源の最短年数</th><th>CO2累計</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<style>
+.model{columns:2 340px;column-gap:32px;font-size:15px}
+.model p{margin:0 0 10px;break-inside:avoid}
+.model b{font-weight:700}
+</style>
+<section class="wrap">
+ <details>
+  <summary style="font-size:22px;font-weight:900;cursor:pointer;min-height:44px">作物のパラメータとモデルの前提</summary>
+  <div class="scroll" style="margin:12px 0 18px"><table id="tProd" style="min-width:820px;margin-bottom:14px"><thead><tr><th>加工品・畜産物</th><th>原料</th><th>歩留まり</th><th>副産物（飼料）</th><th>加工 GJ/t原料</th><th>保管適温 ℃</th><th>100gあたり kcal・たんぱく質・脂質・VitC・鉄・繊維</th><th>1人1日 kg</th></tr></thead><tbody></tbody></table><table id="tParam"><thead><tr><th>作物</th><th>労働 h/ha</th><th>出荷価格 円/t</th><th>播種期</th><th>積算温度（基準）</th><th>霜の限界</th><th>必要水量 mm</th><th>生育適温 ℃</th><th>年降水量 mm</th><th>上限標高 m</th><th>収量 t/ha</th><th>目安日数</th><th>播種量 t/ha</th><th>必要養分 N-P-K kg/ha</th><th>保管適温 ℃</th><th>100gあたり kcal・たんぱく質・脂質・VitC・鉄・繊維</th><th>1人1日 kg</th></tr></thead><tbody></tbody></table></div>
+  <div class="model">
+   <p><b>気候と地形。</b>標高は7つのなだらかな山のなめらかな重ね合わせ。気温＝海抜0mの年平均気温＋南北差（南ほど暖かい）−6.5℃/1000m。降水量は別のなめらかな場に標高1mあたり0.4mmを加えたもの。季節で気温は±9℃、日射は±35%変動します。</p>
+   <p><b>季節と作期。</b>開始は3月1日。日々の気温＝年平均気温＋季節変動（±9℃、7月下旬が最高）＋その年の気温偏差。作物ごとに播種期（例：小麦・菜種は秋まき）があり、播種期中で気温が基準温度＋2℃以上のときだけ播けます。生育は積算温度（日平均気温−基準温度の合計）が必要量に達したら収穫（最長330日）。日最低気温（日平均−6℃）が作物の霜の限界を下回るたびに収量×0.85。生育中の日々の気温が適温からずれるほど収量が下がります。予定地点の平年気温で積算温度が足りない作物は栽培できません。</p>
+   <p><b>気象シナリオ。</b>毎年1月1日に、その年の気温偏差（正規分布×ばらつき＋温暖化の累積）と降水の倍率（干ばつの年は0.5〜0.65、通常は0.9〜1.1）を決めます。降水の倍率は収量の水条件、灌漑の電力、道路の雨天確率に効きます。</p>
+   <p><b>種子の増殖。</b>自家採種は通常「次作必要量×倍率」ですが、他の農場がその作物の種子を待っている分と、供給率が8割未満の作物では2.5倍まで多く残します（収穫の3割が上限）。</p>
+   <p><b>栽培の制限。</b>作物ごとの適性＝気温の当てはまり×降水の当てはまり（標高が上限を超えると0）。適性が「最低適性」未満の作物は植えられません。灌漑のある農場は雨不足を補えますが、ポンプに電力（最大2 GJ/ha）を使います。自動モードでは、適性・ネットワーク全体の不足量・手に入る種子の量から作物を選びます。同じ作物を続けると収量−10%（大豆を除く）、大豆の後は窒素が＋30 kg/ha。</p>
+   <p><b>保管の制限。</b>倉庫の年平均気温が作物の保管適温±3℃に入れば保管できます。入らない場合、空調設備のある倉庫だけが受け入れ、外気温との差1℃・1 tあたり日0.0003 GJの電力で適温に保ちます（電力不足なら損耗が増える）。トラックは適合する倉庫を優先し、無い場合にだけ空調倉庫を使います。</p>
+   <p><b>肥料の生産。</b>化学肥料はN-P-K＝20-10-10の複合肥料で、空調ではなく「肥料工場」のある倉庫で作ります。1 tあたり、窒素は天然ガス法なら10 GJ（世界平均）または6.8 GJ（最良技術）のガス、グリーンアンモニア法なら14 GJの電力（約16 MWh/t-NH3）。リンはリン鉱石0.33 t＋ガス1.2 GJ、カリはカリ鉱石0.4 t＋ガス0.8 GJ、造粒に電力0.4 GJ。どれか1つの原料が尽きると生産が止まります。堆肥は市場の食品残渣（消費の12%×0.5）と下水汚泥・食品工場残渣から作り、1 tにN 15・P 9・K 6 kg（食品残渣堆肥の分析例）。</p>
+   <p><b>土壌の養分と炭素。</b>農場ごとにN・P・Kの土壌プール（kg/ha）と土壌炭素（t C/ha）を持ちます。作物が使えるのはプールのN 60%・P 30%・K 40%と、作付け期間中に土壌炭素から無機化する窒素（年2%の分解、C:N＝10）。堆肥は1作目にN 30%・P 50%・K 80%が効きます。収量はN・P・Kのうち最も不足する養分で決まります（最小律）。収穫で吸収分のN 75%・P 80%・K 45%（残渣を還元しない場合K 90%）が持ち出され、残りの半分がプールに戻ります。窒素の余剰の30%とプールの20%（降水が多いほど増える）が溶脱、施用窒素の1%がN2Oとして放出（地球温暖化係数265）。リンは余剰の2%、カリは10%が失われます。土壌炭素は残渣の15%と堆肥の炭素の30%が蓄積し、毎日分解で減り、休閑中はわずかに回復します。土壌肥沃度＝土壌炭素÷55。炭素の増減はCO2の吸収・放出として温室効果ガスに計上します。農作業の燃料が無い場合は収量が最大半分まで下がります。</p>
+   <p><b>輸送の速さ。</b>道路ごとに地形を14点で調べ、上りの合計標高差・下りの合計標高差を求めます。速度＝設定速度÷(1＋30×上り勾配＋6×下り勾配)、標高1500 mを超える山道はさらに×0.92。天気は道路ごとに毎日変わり、雨は×0.85、気温0℃以下の降水は雪で×0.55、晴れでも−2℃以下は路面凍結で×0.8。燃料は上り勾配で増え（1%で＋20%）、下りでは電動車が回生で取り戻します。経路は平地の速さで重み付けした所要時間が最短になるように選びます。</p>
+   <p><b>鉄道・混載・災害。</b>道路の編集で「鉄道」を選ぶと鉄道区間を作れます。トラックは鉄道区間を貨車に載せて通過し（ピギーバック）、速度80 km/h（雪で×0.9）、勾配の影響なし、エネルギーは電力で1 kmあたり3 MJ（積載率で増減）です。混載を許可すると、同じ出発地・同じ行き先の荷を最大4品目まで1台にまとめます。災害は道路ごとに毎日、降水と標高と当日の雨・雪で確率が上がり、起きると3〜20日寸断されます（鉄道は半分の確率）。寸断中の区間を走行中のトラックは迂回し、迂回路がなければ止まります。</p>
+   <p><b>外部との取引。</b>倉庫Aを港とし、食品のネットワーク在庫（加工前の原料を含む）が需要の設定日数を下回ると、上限の範囲で港に輸入します（小売価格の7割＋上乗せ）。化学肥料も在庫が60 tを切ると輸入します。鉱石と化石燃料は、前日の使用量のうち設定した割合を輸入で補い、埋蔵量の減りを抑えます。備蓄目標の1.5倍を超えた作物は1日20 tまで輸出します。輸入途絶は年あたりの確率で起き、60〜180日続きます。輸入した食品は持続率の計算で「再生可能な投入」に含めません。</p>
+   <p><b>不確実性と感度。</b>モンテカルロは地図を固定し、天気・災害・途絶などの乱数の種だけを変えます。感度分析は乱数の種を固定し、定数を1つずつ±20%動かして2年後（2年目の平均）の指数を基準と比べます。</p>
+   <p><b>地域データ。</b>グリッドは逆距離加重（距離の2乗の逆数で重み付け）で地図全体に補間します。気温を省くと「海抜0mの気温−6.5℃/km×標高」、降水を省くと平均年降水量を使います。緯度・経度は読み込んだ全地点の西端・北端を原点に、経度1°＝111.32 km×cos(平均緯度)、緯度1°＝110.57 kmで換算します。種子バンクは最初の倉庫に置きます。</p>
+   <p><b>エネルギー。</b>太陽光（1 kWあたり日3.4 kWh＝設備利用率約14%、降水が多い場所ほど弱い）と風力（標高が高いほど強い）は共有蓄電池へ。不足分は天然ガス火力の系統電力（効率45%）。ディーゼルは石油から（精製効率90%）、バイオ燃料は倉庫の菜種1 tから14.8 GJ。資源が尽きると、その燃料を使うトラックは止まります。</p>
+   <p><b>水資源。</b>作物ごとに1作の必要水量（mm）を持ち、作付け期間の有効降水（年降水×季節の重み×0.8＋土壌の貯水100 mm）で足りない割合だけ収量が下がります。灌漑のある農場は不足分（1 mm×1 ha＝10 m³）を毎日取水します。川の流入＝基準流量×（年降水/1000 mm）×季節（春に多い）＋上流の残り水の半分。標高の高い農場から順に取水し、流入の「環境流量」分は川に残します。足りない分は共有の地下水から汲み上げ（電力 0.0015 GJ/m³、川からは0.0003 GJ/m³）、地下水は毎日の涵養で回復します。灌漑が足りないと収量が下がり、汲み上げが涵養を上回ると地下水の持続年数が縮みます。</p>
+   <p><b>加工と畜産。</b>小麦・米・菜種は加工設備のある倉庫で小麦粉（歩留まり75%）・精米（90%）・菜種油（40%）にしてから市場へ。残りはふすま・ぬか・油かすとして飼料になります。飼料が足りなければ、とうもろこし（75%）と大豆（25%）を飼料に回します（食用20日分は残す）。家畜は1家畜単位あたり濃厚飼料4 kg/日を食べ、畜産物（乳・卵・肉の混合）を最大5 kg/日、ふん尿堆肥を20 kg/日出します。飼料が不足すると畜産物は最低3割まで減ります。腸内発酵のメタンは年60 kg/単位、地球温暖化係数28でCO2に換算して温室効果ガスに加えます。</p>
+   <p><b>経済と労働。</b>小売価格・農家出荷価格は「基準価格×(1＋感応度×(1−供給率))」（0.7〜3倍）。軽油は基準÷√石油の残量、系統電力と化学肥料も天然ガス・リン・カリの残量で上がります。農場の売上は収穫（自家採種分を除く）×出荷価格＋補助金と、畜産物×小売の半値。費用は届いた種子・肥料・飼料の代金、農作業・灌漑・畜舎のエネルギー代、人件費（作物ごとの1 haあたり労働時間×時給、家畜1単位あたり年40時間）、固定費（年15万円/ha：機械の減価償却・地代など）。働き手1人の年1,800時間が作付面積の上限を決めます。赤字の翌年は作付けを3割減らし、3年続くと離農します。トラックの運転手の人件費と燃料は物流の費用として別に集計します。持続可能性指数には「黒字の農場の割合」を10%分加えました。</p>
+   <p><b>持続率の定義。</b>収穫1回ごとに「再エネで賄った投入エネルギーの割合」と「再生可能な養分の割合」の平均を記録し、土壌が下がった場合は割り引きます。作物の持続率＝供給率×（直近1年の収穫量で重み付けした値×0.8＋輸送の再エネ比率×0.2）。栄養素の持続率は各作物の持続率で重み付けして計算します。</p>
+   <p><b>持続可能性指数。</b>0.9×（種子確保20%＋栄養供給20%＋栄養持続15%＋土壌15%＋再エネ比率10%＋資源の最短持続年数10%（50年で満点）＋EROI 10%（10で満点））＋黒字農場の割合10%。数値はいずれも目安値で、特定の地域の実測値ではありません。</p>
+  </div>
+  <h3 style="font-size:20px;margin:22px 0 8px">定数の出典</h3>
+  <p class="note" style="font-size:14px">「確認済み」は公開資料と照合した値、「目安」は一般的な範囲から選んだが出典を照合していない値、「独自設定」は挙動を整えるために決めた値でデータの裏付けはありません。</p>
+  <div class="scroll"><table id="tSrc" style="min-width:760px"><thead><tr><th>定数</th><th>モデルの値</th><th>区分</th><th>根拠・出典</th></tr></thead><tbody>
+  <tr><td>気温の高度低下</td><td>6.5℃/km</td><td class="ok">確認済み</td><td>国際標準大気（ISA, ISO 2533）の対流圏の値。実際は5〜8 K/km　<a href="https://wikipedia.com/wiki/ISO_2533">ISO 2533</a>・<a href="https://www.e-education.psu.edu/meteo300/node/594">Penn State METEO 300</a></td></tr>
+  <tr><td>CO2排出係数</td><td>軽油 0.074、天然ガス 0.056 t/GJ</td><td class="ok">確認済み</td><td>IPCC 2006ガイドライン既定値（74.1、56.1 t/TJ）　<a href="https://www.legislation.gov.uk/eur/2012/601/annex/VI/data.pdf">EU規則601/2012 付属書VI</a></td></tr>
+  <tr><td>窒素製造（天然ガス法）</td><td>50 GJ/t-N（平均）／34（最良）</td><td class="ok">確認済み</td><td>アンモニア1 tあたり世界平均約41 GJ、最良技術28 GJ（窒素分82%で換算）　<a href="https://www.iea.org/reports/ammonia-technology-roadmap/executive-summary">IEA Ammonia Technology Roadmap</a></td></tr>
+  <tr><td>窒素製造（グリーン）</td><td>70 GJ/t-N（約16 MWh/t-NH3）</td><td class="ok">確認済み</td><td>2025年で12.5〜32.5、2050年で11.5〜19.1 MWh/t-NH3の範囲内　<a href="https://zaguan.unizar.es/record/162304/files/texto_completo.pdf">Univ. Zaragoza</a></td></tr>
+  <tr><td>リン鉱石の品位</td><td>P2O5 30%（0.33 t/0.1 t）</td><td class="ok">確認済み</td><td>出荷鉱石は28%以上、多くは30%超　<a href="https://en.wikipedia.com/wiki/Phosphorite">Phosphorite</a>・<a href="https://www.fao.org/4/y5053e/y5053e0g.htm">FAO</a></td></tr>
+  <tr><td>カリ鉱石の品位</td><td>K2O 25%（0.4 t/0.1 t）</td><td class="ok">確認済み</td><td>高品位鉱床は25%超　<a href="https://www.resources.nsw.gov.au/sites/default/files/2022-11/potassium.pdf">NSW Resources</a></td></tr>
+  <tr><td>電動トラック</td><td>4 MJ/km（約1.1 kWh/km）</td><td class="ok">確認済み</td><td>ドイツ実走平均0.96 kWh/km　<a href="https://www.oeko.de//fileadmin/oekodoc/Real-world-data-analysis-of-battery-electric-trucks.pdf">Öko-Institut 2025</a></td></tr>
+  <tr><td>ディーゼルトラック</td><td>9 MJ/km</td><td>目安（やや小さめ）</td><td>電動車は同等のディーゼル車より約65%少ない、から逆算すると10〜13 MJ/km　<a href="https://theicct.org/wp-content/uploads/2025/08/ID-359-–-EU-goods-transport_report_final.pdf">ICCT 2025</a></td></tr>
+  <tr><td>ガス火力の効率</td><td>45%</td><td class="ok">確認済み</td><td>米国コンバインドサイクル平均7,340 Btu/kWh（約46%）　<a href="https://www.eia.gov/todayinenergy/detail.php?id=32572">EIA</a></td></tr>
+  <tr><td>菜種→バイオ燃料</td><td>14.8 GJ/t、製造1.5 GJ/t</td><td class="ok">確認済み</td><td>含油率約40%、変換97%　<a href="https://www.esru.strath.ac.uk/EandE/Web_sites/02-03/biofuels/quant_biodiesel.htm">Univ. Strathclyde</a>、搾油1.7 GJ/t　<a href="https://www.tfz.bayern.de/mam/cms08/en/dateien/productionandutilisationrapeseedoilingermany_fuelstae2007_th.pdf">TFZ Bayern</a></td></tr>
+  <tr><td>太陽光</td><td>3.4 kWh/kW/日（約14%）</td><td>目安</td><td>日本のエリア別利用率は日射の多い5月でも13〜22%、から年平均を推定　<a href="https://cigs.canon/uploads/2025/08/9773f8c9dabc97934d483c33652f2a7494a040e5.pdf">キヤノングローバル戦略研究所</a></td></tr>
+  <tr><td>冷蔵保管の電力</td><td>0.0003 GJ/t/℃/日</td><td>目安（やや大きめ）</td><td>英国のじゃがいも長期貯蔵 50〜100 kWh/t　<a href="https://grimsby.ac.uk/documents/defra/sectrep-potatostore.pdf">DEFRA</a></td></tr>
+  <tr><td>堆肥の養分</td><td>N 15・P2O5 9・K2O 6 kg/t</td><td class="ok">確認済み</td><td>食品残渣堆肥の例 N 1.51%、P2O5 0.93%、K2O 0.61%　<a href="https://apst.kku.ac.th/wp-content/uploads/2026/01/31-02-06-280165.pdf">Khon Kaen Univ.</a></td></tr>
+  <tr><td>保管適温</td><td>じゃがいも 4〜10℃、キャベツ 0〜5℃</td><td class="ok">確認済み</td><td><a href="https://www.fao.org/4/s1250e/S1250E0y.htm">FAO（じゃがいも）</a>・<a href="https://www.fao.org/4/x5403e/x5403e09.htm">FAO 推奨温度表</a></td></tr>
+  <tr><td>米・じゃがいもの栄養</td><td>精白米 342 kcal ほか、じゃがいも 59 kcal ほか</td><td class="ok">確認済み</td><td>日本食品標準成分表（八訂）に基づく表　<a href="https://www.maff.go.jp/j/seisan/tokusan/imo/attach/pdf/r7shiryo-89.pdf">農林水産省</a>（じゃがいものビタミンCと食物繊維は未照合）</td></tr>
+  <tr><td>米の収量</td><td>5 t/ha</td><td class="ok">確認済み</td><td>水稲の全国10 a当たり収量 533 kg　<a href="https://www.maff.go.jp/j/seisan/keikaku/soukatu/attach/pdf/mr-714.pdf">農林水産省</a></td></tr>
+  <tr><td>菜種の収量</td><td>3 t/ha</td><td class="ok">確認済み</td><td>英国平均約3 t/ha、ドイツ3.75 t/ha（2006）</td></tr>
+  <tr><td>食物繊維の必要量</td><td>25 g/日</td><td>目安</td><td>2025年版食事摂取基準の算定根拠に使われたWHOの指針（25 g/日以上）　<a href="https://nakayamashoten.jp/support/books/74291_support.pdf">中山書店 付録</a></td></tr>
+  <tr><td>その他の栄養値・必要量</td><td>2,200 kcal、たんぱく質 60 g など</td><td>目安</td><td>日本食品標準成分表・日本人の食事摂取基準の成人値を男女・年齢でならした近似（未照合）</td></tr>
+  <tr><td>他作物の収量・播種量・必要養分・生育条件</td><td>パラメータ表のとおり</td><td>目安</td><td>栽培指針などの一般的な範囲（未照合）</td></tr>
+  <tr><td>道路の迂回率・精製効率</td><td>×1.25、90%</td><td>目安</td><td>一般的に使われる範囲（未照合）</td></tr>
+  <tr><td>価格（作物・食品・肥料・燃料・電力）、時給</td><td>価格表のとおり、1,500円/時</td><td>目安</td><td>近年の日本の水準を想定した概数（未照合）</td></tr>
+  <tr><td>作物ごとの労働時間、家畜の労働、固定費</td><td>米130・キャベツ300 h/ha など、40 h/単位、15万円/ha</td><td>目安</td><td>機械化された経営を想定した概数（未照合）</td></tr>
+  <tr><td>価格の感応度、赤字での縮小・離農のルール、指数への組み込み</td><td>本文のとおり</td><td>独自設定</td><td>データの裏付けなし</td></tr>
+  <tr><td>N2Oの排出係数・温暖化係数</td><td>施用窒素の1%、265</td><td>目安</td><td>IPCC 2006の直接排出の既定値と第5次評価報告書の値として広く使われる値（今回未照合）</td></tr>
+  <tr><td>養分の有効率・持ち出し率・溶脱率、土壌炭素の分解率と蓄積率</td><td>本文のとおり</td><td>独自設定</td><td>一般的な傾向に合わせた仮の値</td></tr>
+  <tr><td>鉄道輸送のエネルギーと速度</td><td>3 MJ/km（トラック1台分）、80 km/h</td><td>目安</td><td>貨物鉄道の一般的なエネルギー原単位から概算（未照合）</td></tr>
+  <tr><td>災害の発生確率と寸断期間</td><td>本文のとおり</td><td>独自設定</td><td>データの裏付けなし</td></tr>
+  <tr><td>輸入価格・鉱石と燃料の輸入価格・途絶の確率と期間</td><td>本文のとおり</td><td>独自設定</td><td>データの裏付けなし</td></tr>
+  <tr><td>作物の必要水量</td><td>パラメータ表のとおり（米は湛水を含め1,200 mm）</td><td>目安</td><td>一般的な作物の水需要の範囲（未照合）</td></tr>
+  <tr><td>揚水のエネルギー</td><td>地下水 0.0015 GJ/m³（約0.4 kWh/m³）、河川 0.0003 GJ/m³</td><td>目安</td><td>中程度の揚程を想定した概算（未照合）</td></tr>
+  <tr><td>河川流量・環境流量・地下水の貯留と涵養・降水の季節配分</td><td>操作パネルのとおり</td><td>独自設定</td><td>地域データに置き換えることを前提にした仮の値</td></tr>
+  <tr><td>菜種の搾油率・搾油エネルギー</td><td>40%、1.7 GJ/t</td><td class="ok">確認済み</td><td><a href="https://www.esru.strath.ac.uk/EandE/Web_sites/02-03/biofuels/quant_biodiesel.htm">Univ. Strathclyde</a>・<a href="https://www.tfz.bayern.de/mam/cms08/en/dateien/productionandutilisationrapeseedoilingermany_fuelstae2007_th.pdf">TFZ Bayern</a></td></tr>
+  <tr><td>小麦粉の栄養</td><td>346 kcal・たんぱく質9.7 g・脂質1.8 g・鉄1.1 mg</td><td class="ok">確認済み</td><td>成分表（八訂）中力粉2等　<a href="https://www.maff.go.jp/j/seisan/tokusan/imo/attach/pdf/r7shiryo-89.pdf">農林水産省</a>（食物繊維2.8 gは未照合）</td></tr>
+  <tr><td>製粉・精米の歩留まりとエネルギー</td><td>75%・90%、0.25・0.1 GJ/t</td><td>目安</td><td>一般的な範囲（未照合）</td></tr>
+  <tr><td>畜産物の栄養</td><td>108 kcal・たんぱく質8.3 g・脂質7.3 g</td><td>目安</td><td>乳6割・卵1.5割・肉2.5割の混合を想定した概算（未照合）</td></tr>
+  <tr><td>家畜の飼料・生産・ふん尿・メタン</td><td>4 kg・5 kg・20 kg/日、メタン60 kg/年、GWP 28</td><td>目安</td><td>家畜単位あたりの概算。GWP 28はIPCC第5次評価報告書のメタンの値（未照合）</td></tr>
+  <tr><td>播種期・積算温度・霜の限界・日々の適温</td><td>パラメータ表のとおり</td><td>目安</td><td>温帯（北半球）での一般的な作期と生育特性（未照合）</td></tr>
+  <tr><td>勾配・天気による速度と燃料、気象シナリオの分布、日較差6℃、霜害×0.85、土壌の増減、収量式、連作・輪作の効果、損耗率、季節変動、作付けと配車のスコア、持続率と指数の重み</td><td>本文のとおり</td><td>独自設定</td><td>データの裏付けなし。挙動を整えるための値</td></tr>
+  </tbody></table></div>
+ </details>
+</section>
+
+<div id="probe" aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"></div>
+
+<script>
+/*ENGINE*/
+window.SIM=(function(){
+const K={detour:1.25,prep:8,dMJ:9,eMJ:4,co2D:.074,co2Gas:.056,gridEff:.45,refEff:.9,waste:.12,compYield:.5,compGJ:.3,
+ chemC:[200,100,100],compC:[15,9,6],soilC:[40,15,40],nGasBAT:34,nGasAvg:50,nGreen:70,pRock:.33,pGJ:1.2,kOre:.4,kGJ:.8,granGJ:.4,
+ storeGJ:.0003,bioGJ:14.8,bioProc:1.5,kcalGJ:4.184e-6,swing:9,irrGJ:2,feedKg:4,pDiesel:4200,pGrid:7000,pRen:3000,pGas:2500,pBio:5000,pChem:150000,pComp:5000,pFeed:50000,liveH:40,railMJ:3,railV:80,avF:[.6,.3,.4],compAv:[.3,.5,.8],expF:[.75,.8,.45],socRef:55,kSoc:.02,ef1:.01,gwpN2O:265,fixHa:150000,riverGJ:.0003,gwGJ:.0015,animWater:.05,animKg:5,manure:20,ch4:60,gwp:28,liveGJ:.003,millGJ:.1};
+// t:[min,opt,max] 生育適温(年平均 ℃), p:[min,max] 年降水量 mm, alt: 上限標高 m, y: 標準収量 t/ha, seed: 播種量 t/ha,
+// npk: 必要養分 kg/ha, ops: 農作業 GJ/ha, sd: 種子の劣化/日, st: 保管適温 ℃, loss: 適温での損耗/日, mm: 不適温時の損耗倍率,
+// diet: 1人1日の消費 kg, nut: 100gあたり [kcal, タンパク質g, 脂質g, ビタミンC mg, 鉄mg, 食物繊維g]
+const CROPS=[
+ {k:'wheat',labor:30,price:60000,seedX:3,cwr:450,tb:0,gdd:2200,frost:-12,td:[3,18,30],sow:[[270,330]],sea:'秋まき',n:'小麦',c:'#b8860b',t:[5,15,24],p:[350,1300],alt:3000,y:4,days:120,seed:.15,npk:[120,50,40],fix:0,ops:2.5,sd:.0002,st:[0,20],loss:.0003,mm:4,diet:0,nut:[330,11,2,0,3,11]},
+ {k:'rice',labor:130,price:250000,seedX:3,cwr:1200,tb:10,gdd:1500,frost:0,td:[12,27,36],sow:[[105,165]],sea:'春〜初夏',n:'米',c:'#2f9aa0',t:[17,24,32],p:[1100,3000],alt:1500,y:5,days:120,seed:.06,npk:[100,40,40],fix:0,ops:4,sd:.0002,st:[0,18],loss:.0003,mm:4,diet:0,nut:[342,6.1,.9,0,.8,.5]},
+ {k:'maize',labor:40,price:40000,seedX:3,cwr:550,tb:10,gdd:1500,frost:-1,td:[10,26,35],sow:[[100,170]],sea:'春〜初夏',n:'とうもろこし',c:'#e07b1f',t:[14,22,30],p:[500,1500],alt:2500,y:8,days:110,seed:.02,npk:[180,70,60],fix:0,ops:3,sd:.0002,st:[0,20],loss:.0004,mm:4,diet:.04,nut:[350,8.6,5,0,2,9]},
+ {k:'soy',labor:40,price:150000,seedX:3,cwr:500,tb:10,gdd:1300,frost:-1,td:[10,25,34],sow:[[130,195]],sea:'初夏',n:'大豆',c:'#8b5e3c',t:[13,21,29],p:[500,1500],alt:2000,y:2.5,days:110,seed:.07,npk:[30,50,60],fix:1,ops:2.5,sd:.0003,st:[0,20],loss:.0003,mm:4,diet:.05,nut:[372,33.8,19.7,3,6.8,17.9]},
+ {k:'potato',labor:150,price:60000,seedX:2.5,cwr:500,tb:5,gdd:1200,frost:-2,td:[5,18,28],sow:[[60,140],[225,250]],sea:'春・夏の終わり',n:'じゃがいも',c:'#9c4f96',t:[6,15,22],p:[500,1500],alt:4000,y:25,days:100,seed:2,npk:[150,60,200],fix:0,ops:5,sd:.003,st:[4,10],loss:.002,mm:5,diet:.12,nut:[59,1.8,.1,28,.4,1.3]},
+ {k:'cabbage',labor:300,price:80000,seedX:100,cwr:400,tb:5,gdd:1000,frost:-8,td:[4,17,28],sow:[[60,120],[210,250]],sea:'春・晩夏',n:'キャベツ',c:'#2e9e5b',t:[5,16,24],p:[600,1600],alt:3000,y:40,days:90,seed:.0005,npk:[150,60,150],fix:0,ops:6,sd:.0002,st:[0,5],loss:.006,mm:4,diet:.2,nut:[21,1.3,.2,41,.3,1.8]},
+ {k:'rape',labor:35,price:100000,seedX:10,cwr:450,tb:0,gdd:1900,frost:-15,td:[2,16,28],sow:[[250,300]],sea:'秋まき',n:'菜種',c:'#b5a800',t:[4,14,22],p:[450,1300],alt:2500,y:3,days:120,seed:.006,npk:[150,60,60],fix:0,ops:2.5,sd:.0002,st:[0,18],loss:.0004,mm:4,diet:0,nut:[360,0,40,0,0,0]}
+];
+const NUT=[['エネルギー','kcal',2200],['タンパク質','g',60],['脂質','g',55],['ビタミンC','mg',100],['鉄','mg',10],['食物繊維','g',25]];
+const CK=CROPS.map(c=>c.k),CI=Object.fromEntries(CROPS.map((c,i)=>[c.k,Object.assign(c,{i})]));
+// 加工品と畜産物（yld: 原料1 tあたりの製品、feed: 副産物として飼料になる割合、gj: 加工エネルギー GJ/t原料）
+const PROD=[
+ {k:'flour',retail:200000,n:'小麦粉',src:'wheat',yld:.75,feed:.25,gj:.25,c:'#d9a441',st:[0,25],loss:.0002,mm:2,diet:.15,nut:[346,9.7,1.8,0,1.1,2.8]},
+ {k:'price',retail:400000,n:'精米',src:'rice',yld:.9,feed:.1,gj:.1,c:'#6fc2c4',st:[0,20],loss:.0002,mm:2,diet:.18,nut:[342,6.1,.9,0,.8,.5]},
+ {k:'oil',retail:500000,n:'菜種油',src:'rape',yld:.4,feed:.6,gj:1.7,c:'#d6c51f',st:[0,25],loss:.0001,mm:2,diet:.025,nut:[900,0,100,0,0,0]},
+ {k:'anim',retail:800000,n:'畜産物',src:null,c:'#c8577f',st:[0,5],loss:.01,mm:3,diet:.2,nut:[108,8.3,7.3,1,.4,0]}
+];
+const PI=Object.fromEntries(PROD.map(p=>[p.k,p]));
+const RET={maize:150000,soy:300000,potato:200000,cabbage:200000};
+const FOODS=[...CROPS.filter(c=>c.diet>0).map(c=>({key:'c:'+c.k,n:c.n,c:c.c,diet:c.diet,nut:c.nut,crop:c,loss:c.loss,retail:RET[c.k]})),...PROD.map(p=>({key:'q:'+p.k,n:p.n,c:p.c,diet:p.diet,nut:p.nut,prod:p,loss:p.loss,retail:p.retail}))];
+const STORE=[...CROPS.map(c=>({key:'c:'+c.k,st:c.st,loss:c.loss,mm:c.mm,n:c.n})),...PROD.map(p=>({key:'q:'+p.k,st:p.st,loss:p.loss,mm:p.mm,n:p.n}))];
+const KEYS=['chem','comp','feed',...CK.map(k=>'s:'+k),...CK.map(k=>'c:'+k),...PROD.map(p=>'q:'+p.k)];
+const z=()=>Object.fromEntries(KEYS.map(k=>[k,0]));
+const cl=(v,a,b)=>v<a?a:v>b?b:v;
+const doy=S=>(S.day+60)%365;
+const tSea=d=>K.swing*Math.sin((d-110)/365*6.283);
+function tDay(S,n){return n.temp+tSea(doy(S))+S.wx.anom}
+function inWin(c,d){return c.sow.some(([a,b])=>d>=a&&d<=b)}
+function toWin(c,d){let m=1e9;for(const[a,b]of c.sow){if(d>=a&&d<=b)return 0;m=Math.min(m,(a-d+365)%365)}return m}
+function estDays(n,c,start){let g=0;for(let i=0;i<=330;i++){g+=Math.max(0,n.temp+tSea((start+i)%365)-c.tb);if(g>=c.gdd)return i}return Infinity}
+function dailyTF(c,T){const[a,o,b]=c.td;if(T<=a||T>=b)return 0;const x=T<o?(T-a)/(o-a):(b-T)/(b-o);return 1-(1-x)**2}
+function pFac(c,R,irr){const[p0,p1]=c.p;if(R<p0)return irr?1:cl((R-.5*p0)/(.5*p0),0,1);if(R>p1)return cl(1-(R-p1)/p1,.3,1);return 1}
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const newAcc=()=>({E:{truck:0,ops:0,fert:0,store:0,comp:0,bio:0,proc:0,live:0},ren:0,trRen:0,co2:0,fuel:{oil:0,gas:0},mat:{phos:0,pot:0},src:{sw:0,bio:0,grid:0,diesel:0,gas:0},
+ km:0,hrs:0,railKm:0,impT:0,impKcal:0,impYen:0,expT:0,expYen:0,impF:FOODS.map(()=>0),trips:0,mixTrips:0,ch4:0,leachN:0,n2o:0,socCO2:0,farmRev:0,farmCost:0,logiCost:0,procCost:0,foodSpend:0,hFarm:0,hDrive:0,wRiver:0,wGw:0,wNeed:0,wGot:0,wRech:0,feedEat:0,feedNeed:0,manure:0,cons:FOODS.map(()=>0),dem:FOODS.map(()=>0),bio:0,gen:0,cut:0,harv:0,fert:0,
+ nut:{soil:[0,0,0],comp:[0,0,0],gasN:[0,0,0],green:[0,0,0],mined:[0,0,0],fix:[0,0,0]}});
+
+/* ---------- 地形・気候 ---------- */
+function terrain(P,C){
+ if(C&&C.grid&&C.grid.length>=3){
+  const G=C.grid.slice(0,4000),T={Wd:Math.max(...G.map(g=>g.x)),Hd:Math.max(...G.map(g=>g.y))};
+  const minX=Math.min(...G.map(g=>g.x)),minY=Math.min(...G.map(g=>g.y)),h=Math.sqrt(Math.max(1,(T.Wd-minX)*(T.Hd-minY))/G.length),i2h=1/(2*h*h);
+  const idw=(x,y,k)=>{let sw=0,sv=0,bw=0,bv=null;for(const g of G){const v=g[k];if(v==null||isNaN(v))continue;const d2=(g.x-x)**2+(g.y-y)**2,w=Math.exp(-d2*i2h);sw+=w;sv+=w*v;const iw=1/(d2+1e-6);if(iw>bw){bw=iw;bv=v}}return sw>1e-12?sv/sw:bv};
+  const hasT=G.some(g=>g.temp!=null&&!isNaN(g.temp)),hasR=G.some(g=>g.rain!=null&&!isNaN(g.rain));
+  T.alt=(x,y)=>Math.max(0,idw(x,y,'alt')||0);
+  T.temp=hasT?(x,y)=>idw(x,y,'temp'):(x,y)=>P.temp0-6.5*T.alt(x,y)/1000;
+  T.rain=hasR?(x,y)=>Math.max(0,idw(x,y,'rain')):()=>P.rain;
+  return T;
+ }
+ const r=rng(P.seed*104729+7),Wd=P.layout==='line'?400:300,Hd=200;
+ const bump=n=>Array.from({length:n},()=>({x:-20+r()*(Wd+40),y:-20+r()*(Hd+40),s:22+r()*45,h:.25+r()*.75}));
+ const A=bump(7),R=bump(7).map(b=>({...b,h:b.h*(r()<.5?-1:1)}));
+ const g=(L,x,y)=>{let s=0;for(const b of L)s+=b.h*Math.exp(-((x-b.x)**2+(y-b.y)**2)/(2*b.s*b.s));return s};
+ let am=1e-9,rmn=1e9,rmx=-1e9;
+ for(let x=0;x<=Wd;x+=5)for(let y=0;y<=Hd;y+=5){am=Math.max(am,g(A,x,y));const v=g(R,x,y);rmn=Math.min(rmn,v);rmx=Math.max(rmx,v)}
+ const T={Wd,Hd};
+ T.alt=(x,y)=>Math.max(0,g(A,x,y)/am*P.relief);
+ T.rain=(x,y)=>P.rain*(.7+.6*(g(R,x,y)-rmn)/((rmx-rmn)||1))+.4*T.alt(x,y);
+ T.temp=(x,y)=>P.temp0+P.tgrad*(y/Hd-.5)-6.5*T.alt(x,y)/1000;
+ return T;
+}
+function suit(n,c,irr){
+ const[t0,to,t1]=c.t,T=n.temp;
+ if(T<=t0||T>=t1||n.alt>c.alt)return 0;
+ const x=T<to?(T-t0)/(to-t0):(t1-T)/(t1-to),tf=1-(1-x)**2;
+ const R=n.rain,[p0,p1]=c.p;
+ let pf=1;
+ if(R<p0)pf=irr?1:cl((R-.5*p0)/(.5*p0),0,1);
+ else if(R>p1)pf=cl(1-(R-p1)/p1,.3,1);
+ return tf*pf;
+}
+function climate(S,n){
+ const T=S.T;n.alt=T.alt(n.x,n.y);n.temp=T.temp(n.x,n.y);n.rain=T.rain(n.x,n.y);
+ if(n.type==='F'){
+  n.suit=CROPS.map(c=>suit(n,c,n.irr));n.suitDry=CROPS.map(c=>suit(n,c,false));
+  n.estD=CROPS.map(c=>Math.min(...c.sow.map(w=>estDays(n,c,w[0]))));
+  n.allowed=CK.filter((k,i)=>n.suit[i]>=S.P.minSuit/100&&isFinite(n.estD[i]));
+  if(n.mode!=='auto'&&!n.allowed.includes(n.mode))n.mode='auto';
+  if(n.plan&&!n.allowed.includes(n.plan)){n.plan=null}
+ }
+}
+const fits=(n,c)=>n.temp>=c.st[0]-3&&n.temp<=c.st[1]+3; // 年平均気温が保管適温の近傍
+function canStore(w,c){return fits(w,c)||w.ac}
+
+/* ---------- ネットワーク ---------- */
+function place(P,r){
+ const pts=[],T=[...Array(P.whs).fill('W'),...Array(P.mkts).fill('M'),...Array(P.farms).fill('F')];
+ const far=(x,y,md)=>pts.every(p=>Math.hypot(p.x-x,p.y-y)>=md);
+ T.forEach((t,k)=>{
+  let x,y,n=0;
+  do{
+   if(P.layout==='hub'){
+    let rad,ang;
+    if(t==='W'){rad=k?50:0;ang=k/Math.max(1,P.whs-1)*6.283+r()*.4}
+    else if(t==='M'){rad=82+r()*14;ang=(k-P.whs)/P.mkts*6.283+.5+r()*.3}
+    else{rad=118+r()*22;ang=(k-P.whs-P.mkts)/P.farms*6.283+r()*.3}
+    x=150+rad*Math.cos(ang)*1.15;y=100+rad*Math.sin(ang)*.78;
+   }else if(P.layout==='line'){x=k===0?15:15+r()*370;y=100+(r()-.5)*70}
+   else{x=10+r()*280;y=10+r()*180}
+   n++;
+  }while(!far(x,y,n>150?10:24)&&n<300);
+  pts.push({t,x,y});
+ });
+ return pts;
+}
+function connect(N,P){
+ const n=N.length,d=(a,b)=>Math.hypot(N[a].x-N[b].x,N[a].y-N[b].y),E=new Set(),key=(a,b)=>a<b?a+'-'+b:b+'-'+a;
+ const inT=N.map((_,i)=>i===0);
+ for(let c=1;c<n;c++){let bv=1e9,ba=0,bb=0;for(let a=0;a<n;a++)if(inT[a])for(let b=0;b<n;b++)if(!inT[b]){const v=d(a,b);if(v<bv){bv=v;ba=a;bb=b}}inT[bb]=true;E.add(key(ba,bb))}
+ const k=P.layout==='line'?1:2;
+ for(let a=0;a<n;a++){const o=N.map((_,i)=>i).filter(b=>b!==a).sort((x,y)=>d(a,x)-d(a,y));for(let j=0;j<k&&j<o.length;j++)if(d(a,o[j])<110)E.add(key(a,o[j]))}
+ return [...E].map(s=>s.split('-').map(Number));
+}
+function paths(S){
+ const n=S.nodes.length,D=[],X=[];
+ for(let i=0;i<n;i++){D.push(new Array(n).fill(Infinity));X.push(new Array(n).fill(-1));D[i][i]=0;X[i][i]=i}
+ S.eix=S.nodes.map(()=>({}));
+ for(const e of S.edges){
+  const A=S.nodes[e.a],B=S.nodes[e.b];e.len=Math.hypot(A.x-B.x,A.y-B.y)*K.detour;profile(S,e);
+  const w=e.type==='rail'?e.len*S.P.speed/K.railV*.8:e.len/((slopeF(e,0)+slopeF(e,1))/2);
+  S.eix[e.a][e.b]=S.eix[e.b][e.a]=e;
+  if(e.closed>0)continue;
+  D[e.a][e.b]=D[e.b][e.a]=w;X[e.a][e.b]=e.b;X[e.b][e.a]=e.a;
+ }
+ for(let k=0;k<n;k++)for(let i=0;i<n;i++){const dik=D[i][k];if(dik===Infinity)continue;for(let j=0;j<n;j++){const v=dik+D[k][j];if(v<D[i][j]){D[i][j]=v;X[i][j]=X[i][k]}}}
+ S.D=D;S.X=X;
+}
+function profile(S,e){
+ const A=S.nodes[e.a],B=S.nodes[e.b],T=S.T,N=14;let up=0,dn=0,pr=null,rain=0,temp=0,mx=0;
+ for(let i=0;i<=N;i++){const x=A.x+(B.x-A.x)*i/N,y=A.y+(B.y-A.y)*i/N,h=T.alt(x,y);if(pr!==null){const d=h-pr;d>0?up+=d:dn-=d}pr=h;rain+=T.rain(x,y);temp+=T.temp(x,y);mx=Math.max(mx,h)}
+ e.up=[up,dn];e.rain=rain/(N+1);e.temp=temp/(N+1);e.maxAlt=mx;if(e.wx==null)e.wx=0;
+}
+// 勾配による速度係数（dir 0: a→b）
+function slopeF(e,dir){const L=e.len*1000,gu=e.up[dir]/L,gd=e.up[1-dir]/L;return 1/(1+30*gu+6*gd)*(e.maxAlt>1500?.92:1)}
+const WX=[['晴れ',1],['雨',.85],['雪',.55],['路面凍結',.8]];
+function edgeSpeed(S,e,dir){return e.type==='rail'?K.railV*(e.wx===2?.9:1):S.P.speed*slopeF(e,dir)*WX[e.wx][1]}
+function edgeEnergy(e,dir,ev){if(e.type==='rail')return 1;const L=e.len*1000,gu=e.up[dir]/L,gd=e.up[1-dir]/L;return Math.max(.6,1+20*gu-(ev?8:3)*gd)*(e.wx===2?1.15:e.wx===1?1.05:1)}
+function route(S,a,b){const p=[a];let g=0;while(a!==b&&g++<999){a=S.X[a][b];if(a<0)return null;p.push(a)}return p}
+function connected(S){const n=S.nodes.length,seen=new Set([0]),q=[0];while(q.length){const a=q.pop();for(const e of S.edges){const b=e.a===a?e.b:e.b===a?e.a:-1;if(b>=0&&!seen.has(b)){seen.add(b);q.push(b)}}}return seen.size===n}
+function log(S,msg,k){S.log.unshift({d:S.day,msg,k:k||''});if(S.log.length>200)S.log.pop()}
+const typ=(S,t)=>S.nodes.filter(n=>n.type===t);
+const popT=S=>typ(S,'M').reduce((s,m)=>s+m.pop,0);
+const foodDem=(S,f)=>popT(S)*f.diet;
+const feedNeed=S=>typ(S,'F').reduce((s,f)=>s+(f.herd||0),0)*K.feedKg/1000;
+function totDem(S,i){
+ const c=CROPS[i],pt=popT(S);let d=pt*c.diet;
+ for(const p of PROD)if(p.src===c.k)d+=pt*p.diet/p.yld;
+ if(c.k==='maize'||c.k==='soy'){let byp=0;for(const p of PROD)if(p.src)byp+=pt*p.diet/p.yld*p.feed;const def=Math.max(0,feedNeed(S)-byp);d+=def*(c.k==='maize'?.75:.25)}
+ return d;
+}
+
+function build(P,C){
+ const r=rng(P.seed*7919+13),pts=C&&C.nodes&&C.nodes.length?C.nodes.map(o=>({t:o.type,x:o.x,y:o.y,o})):place(P,r);
+ const S={P,r,custom:C||null,T:terrain(P,C),day:0,hour:0,nodes:[],trucks:[],log:[],hist:[],win:[],bat:0,bio:40,nextT:0,allReached:null,acc:newAcc(),
+  res:{oil:P.oil*1e6,gas:P.gas*1e6,phos:P.phos*1e3,pot:P.pot*1e3,gw:P.aquifer*1e6},tot:{co2:0},harvLog:CK.map(()=>[]),fertRen:0,depl:{},lost:{},bioDem:0,wx:{anom:0,rainF:1,year:0,trend:0,label:'平年並み'},lastNutWarn:-99};
+ S.res0={...S.res};
+ let cF=0,cW=0,cM=0;
+ pts.forEach((p,i)=>{
+  const n={id:i,type:p.t,x:p.x,y:p.y,st:z(),res:z(),inb:z()};
+  if(p.t==='F'){cF++;Object.assign(n,{name:'農場'+cF,tag:'農'+cF,area:Math.round(100+r()*200),irr:r()<P.irrig/100,soil:1,soc:45+r()*15,N:60+r()*30,Pp:40+r()*30,Kp:120+r()*60,leachN:0,n2o:0,stage:'idle',idle:3+Math.floor(r()*6),gdd:0,days:0,tfs:0,frost:0,ww:0,pa:0,plan:null,planA:0,cur:null,prev:null,mode:'auto',first:null,lastY:null,lastSus:null,harv:0,soilWarn:false,dRev:0,dCost:0,prof12:0,revY:0,costY:0,loss:0,workers:P.workers,herd:r()<P.livestock/100?Math.round(P.herd*(.5+r())):0})}
+  else if(p.t==='W'){cW++;const L=String.fromCharCode(64+cW);Object.assign(n,{name:'倉庫'+L,tag:'倉'+L,cap:Math.max(P.whCap,0),port:cW===1,ac:cW===1||r()<P.acShare/100,plant:cW===1,proc:cW===1||r()<P.procShare/100,amb:0})}
+  else{cM++;Object.assign(n,{name:'市場'+cM,tag:'市'+cM,pop:P.pop,fill:1})}
+  if(p.o){const o=p.o;if(o.name){n.name=String(o.name);n.tag=String(o.name).slice(0,4)}for(const k of ['area','pop','cap','herd','workers'])if(o[k]!=null&&!isNaN(o[k]))n[k]=+o[k];for(const k of ['irr','ac','proc','plant','port'])if(o[k]!=null)n[k]=!!+o[k];if(o.mode)n.mode=o.mode}
+  S.nodes.push(n);
+ });
+ for(const n of S.nodes)climate(S,n);
+ const W=typ(S,'W');
+ W[0].st.chem=40;
+ CROPS.forEach((c,i)=>{
+  W[0].st['s:'+c.k]=P.seedBank*c.seed;
+  const ok=W.filter(w=>canStore(w,c)),q=totDem(S,i)*150;
+  for(const w of ok)w.st['c:'+c.k]=q/ok.length;
+ });
+ for(const m of typ(S,'M')){FOODS.forEach(f=>m.st[f.key]=m.pop*f.diet*3);m.st.comp=6}
+ {const pr=W.filter(w=>w.proc);for(const w of pr){for(const p of PROD)w.st['q:'+p.k]=p.src?foodDem(S,p)*30/pr.length:0;w.st.feed=feedNeed(S)*14/pr.length}}
+ for(const f of typ(S,'F'))if(f.herd)f.st.feed=f.herd*K.feedKg/1000*7;
+ if(C&&C.edges&&C.edges.length){
+  const ix=Object.fromEntries(S.nodes.map(n=>[n.name,n.id]));
+  S.edges=C.edges.map(e=>({a:ix[e.a],b:ix[e.b],len:0,flow:0,type:e.type==='rail'||e.type==='鉄道'?'rail':'road',closed:0})).filter(e=>e.a!=null&&e.b!=null&&e.a!==e.b);
+  if(!connected(S)){for(const [a,b] of connect(S.nodes,P)){if(connected(S))break;if(!S.edges.some(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a)))S.edges.push({a,b,len:0,flow:0,type:'road',closed:0})}}
+ }else S.edges=connect(S.nodes,P).map(([a,b])=>({a,b,len:0,flow:0,type:'road',closed:0}));
+ paths(S);setTrucks(S);updPrices(S);S.shock=0;
+ if(P.mc)S.r=rng(P.mc*9973+P.seed*131+7);
+ for(const f of typ(S,'F')){if(!f.allowed.length)log(S,f.name+'は気候・標高に合う作物がなく休耕します（灌漑で改善する場合があります）','warn');planCrop(S,f)}
+ log(S,'開始：種子は'+W[0].name+'の種子バンクにのみ（各作物 '+P.seedBank+' ha分）','seed');
+ return S;
+}
+function setTrucks(S){
+ const P=S.P,ws=typ(S,'W');
+ let live=S.trucks.filter(t=>!t.retire);
+ while(live.length<P.trucks){const t={id:++S.nextT,at:ws[S.nextT%ws.length].id,state:'idle',phase:null,path:null,i:0,p:0,load:0,cg:null,job:null,wait:0,cool:0,kind:'diesel',stall:false};S.trucks.push(t);live.push(t)}
+ live.slice(P.trucks).forEach(t=>t.retire=true);
+ live=live.slice(0,P.trucks);
+ const ne=Math.round(P.trucks*P.ev/100),nb=Math.min(P.trucks-ne,Math.round(P.trucks*P.bio/100));
+ live.forEach((t,i)=>t.kind=i<ne?'ev':i<ne+nb?'bio':'diesel');
+}
+
+/* ---------- 作付け計画と施肥 ---------- */
+// 土壌から1 haあたり供給できる養分（kg）：プールの有効分＋作付け期間中の有機物の無機化（N）
+function minN(f,dd){return f.soc*K.kSoc*(dd/365)*100}
+function cropDays(f,c){return Math.max(30,isFinite(f.estD[c.i])?f.estD[c.i]:c.days)}
+function soilSup(S,f,c){const dd=c?cropDays(f,c):110;return[K.avF[0]*f.N+minN(f,dd),K.avF[1]*f.Pp,K.avF[2]*f.Kp]}
+function fertRate(S,f,k){
+ const c=CI[k],ss=soilSup(S,f,c),d=c.npk.map((v,j)=>Math.max(0,v-ss[j]));
+ const ca=K.compC.map((v,j)=>v*K.compAv[j]);
+ return{chem:Math.max(...d.map((v,j)=>v/K.chemC[j])),comp:Math.min(20,Math.max(...d.map((v,j)=>v/ca[j])))};
+}
+function seedNet(S,k){let s=0;for(const n of S.nodes)s+=Math.max(0,avail(S,n,'s:'+k));return s}
+function netStock(S,k){let s=0;for(const n of S.nodes)s+=n.st['c:'+k];return s}
+function planCrop(S,f){
+ if(f.exited){f.plan=null;return}
+ const opts=f.mode==='auto'?f.allowed:(f.allowed.includes(f.mode)?[f.mode]:[]);
+ if(!opts.length){f.plan=null;return}
+ const F=typ(S,'F');let best=null,bs=-1,bg=0;
+ for(const k of opts){
+  const c=CI[k],i=c.i,dem=totDem(S,i)+(k==='rape'?S.bioDem:0),wt=toWin(c,doy(S)),H=wt+f.estD[i]+40;
+  let sup=netStock(S,k);
+  for(const o of F){if(o.cur===k)sup+=o.pa*c.y*.75*o.suit[i];if(o.plan===k&&o!==f)sup+=o.planA*c.y*.75*o.suit[i]}
+  const gap=(dem*H-sup)/Math.max(1e-6,dem*H);
+  const sa=cl((f.st['s:'+k]+seedNet(S,k))/(f.area*.5*c.seed),0,1);
+  if(sa<.05)continue;
+  const sc=f.suit[i]/(1+wt/15)*(.08+.92*sa)*(cl(gap,-1,1)+1.05)**2*(f.st['s:'+k]>c.seed*5?1.25:1)*(f.prev===k&&!c.fix?.85:1)*(c.fix&&f.prev&&f.prev!=='soy'?1.1:1);
+  if(sc>bs){bs=sc;best=k;bg=gap}
+ }
+ if(!best){f.plan=null;return}
+ const c=CI[best],i=c.i,dem=totDem(S,i)+(best==='rape'?S.bioDem:0);
+ f.plan=best;f.ww=0;f.planA=Math.round(cl(Math.max(0,bg)*dem*(toWin(c,doy(S))+f.estD[i]+40)/(c.y*Math.max(.2,f.suit[i])*.85),.3*f.area,f.area));
+ f.planA=Math.max(1,Math.round(Math.min(f.planA*(f.loss>=1?.7:1),laborCap(S,f,c))));
+}
+function fertReq(S,f){
+ if(!f.plan)return{chem:0,comp:0};
+ const r=fertRate(S,f,f.plan),cs=S.P.chemShare/100,tc=f.planA*r.chem,tm=f.planA*r.comp*(1-cs);
+ const cc=tm>0?Math.min(1-cs,(f.st.comp+f.inb.comp)/Math.max(1e-9,f.planA*r.comp)):0;
+ return{chem:tc*Math.max(cs,1-cc),comp:tm};
+}
+function fertCov(S,f){const r=fertRate(S,f,f.plan),tc=f.planA*r.chem,tm=f.planA*r.comp;return(tc>0?f.st.chem/tc:1)+(tm>0?f.st.comp/tm:0)}
+
+/* ---------- エネルギー ---------- */
+function use(S,gj,src,cat){
+ S.lr=0;if(gj<=1e-12)return 1;
+ const A=S.acc,R=S.res;let got=0,ren=0;
+ if(src==='elec'){
+  const b=Math.min(S.bat,gj);S.bat-=b;got=b;ren=b;A.src.sw+=b;
+  const rem=gj-b;if(rem>0){const g=Math.min(R.gas,rem/K.gridEff);R.gas-=g;A.fuel.gas+=g;const e=g*K.gridEff;got+=e;A.co2+=g*K.co2Gas;A.src.grid+=e}
+ }else if(src==='diesel'){const o=Math.min(R.oil,gj/K.refEff);R.oil-=o;A.fuel.oil+=o;got=o*K.refEff;A.co2+=got*K.co2D;A.src.diesel+=got}
+ else if(src==='gas'){const g=Math.min(R.gas,gj);R.gas-=g;A.fuel.gas+=g;got=g;A.co2+=g*K.co2Gas;A.src.gas+=g}
+ else if(src==='bio'){const b=Math.min(S.bio,gj);S.bio-=b;got=b;ren=b;A.src.bio+=b}
+ A.E[cat]+=got;A.ren+=ren;if(cat==='truck')A.trRen+=ren;S.lr=ren;
+ const pr=S.price||{};let yen=0;
+ if(src==='elec')yen=ren*K.pRen+(got-ren)*(pr.grid||K.pGrid);else if(src==='diesel')yen=got*(pr.diesel||K.pDiesel);else if(src==='gas')yen=got*(pr.gas||K.pGas);else yen=got*K.pBio;
+ if(S.payer&&S.payer.type==='F'){S.payer.dCost+=yen}else if(cat==='truck')A.logiCost+=yen;else A.procCost+=yen;
+ return got/gj;
+}
+function depleteCheck(S){
+ const N={oil:'石油',gas:'天然ガス',phos:'リン鉱石',pot:'カリ鉱石',gw:'地下水'};
+ for(const k in N)if(S.res[k]<=1e-6&&!S.depl[k]){S.depl[k]=S.day;log(S,N[k]+'が枯渇しました','warn')}
+}
+
+/* ---------- 配車 ---------- */
+function avail(S,n,k){
+ const v=n.st[k]-n.res[k];
+ if(n.type==='F'){
+  if(k[0]==='s'){const c=k.slice(2),keep=(n.plan===c?n.planA:n.cur===c?n.area:0)*CI[c].seed;return v-keep}
+  if(k==='comp')return n.herd?v-(n.plan?fertReq(S,n).comp:0)-5:0;
+  return (k[0]==='c'||k[0]==='q')&&k[1]===':'?v:0;
+ }
+ if(n.type==='M')return k==='comp'?v:0;
+ return v;
+}
+const SK=KEYS.filter(k=>k!=='chem'&&k!=='comp');
+const stored=w=>SK.reduce((s,k)=>s+w.st[k],0);
+const incoming=w=>SK.reduce((s,k)=>s+w.inb[k],0);
+function needs(S){
+ const P=S.P,L=[],W=typ(S,'W');
+ const push=(n,k,amt,urg,whOnly,src,exProc)=>{if(amt>.002)L.push({dst:n,k,amt,urg,whOnly,src,exProc})};
+ const PR=W.filter(w=>w.proc),fN=feedNeed(S);
+ for(const n of S.nodes){
+  const has=k=>n.st[k]+n.inb[k];
+  if(n.type==='F'){
+   if(n.plan){
+    const c=CI[n.plan],u=n.stage==='idle'?(toWin(c,doy(S))<20?1:.5):n.gdd>CI[n.cur].gdd*.8?.7:.35,fr=fertReq(S,n);
+    push(n,'s:'+n.plan,n.planA*c.seed-has('s:'+n.plan),3*u*(n.first===null?1.6:1));
+    push(n,'chem',fr.chem-has('chem'),2*u);
+    push(n,'comp',fr.comp-has('comp'),1.5*u);
+   }
+   if(n.herd)push(n,'feed',n.herd*K.feedKg/1000*14-has('feed'),1.8);
+   for(const k of CK){
+    const cr=avail(S,n,'c:'+k);if(cr<6)continue;
+    const c=CI[k];let w=null,bd=1e9;
+    for(const x of W){if(!canStore(x,c)||stored(x)+incoming(x)>x.cap-cr*.5)continue;const d=S.D[n.id][x.id]*(fits(x,c)?1:2.5);if(d<bd){bd=d;w=x}}
+    if(w)push(w,'c:'+k,cr,(.5+cr/40)*(fits(w,c)?1:.4),false,n);
+   }
+  }else if(n.type==='M'){
+   FOODS.forEach(f=>{const d=n.pop*f.diet;push(n,f.key,d*4-has(f.key),n.st[f.key]<d?3.2:2)});
+  }else{
+   const room=n.cap-stored(n)-incoming(n);
+   CROPS.forEach((c,i)=>{if(!canStore(n,c))return;const tg=totDem(S,i)*S.P.stockDays/W.length;push(n,'c:'+c.k,Math.min(room,tg-has('c:'+c.k)),.25*(fits(n,c)?1:.35),true)});
+   if(n.proc){
+    for(const p of PROD)if(p.src)push(n,'c:'+p.src,Math.min(room,foodDem(S,p)/p.yld*30/PR.length-has('c:'+p.src)),.9,false,null,true);
+    if(fN>0){push(n,'c:maize',Math.min(room,fN*.75*10/PR.length-has('c:maize')),.5,false,null,true);push(n,'c:soy',Math.min(room,fN*.25*10/PR.length-has('c:soy')),.5,false,null,true)}
+   }
+   push(n,'comp',30-has('comp'),.3,true);
+   if(n===W[0])CROPS.forEach(c=>push(n,'s:'+c.k,Math.min(room,c.seed*40-has('s:'+c.k)),.3,true));
+  }
+ }
+ return L;
+}
+function pick(S,t,L){
+ const P=S.P,D=S.D;let bs=0,b=null;
+ for(const nd of L){
+  if(nd.amt<.002)continue;
+  const dst=nd.dst.id,srcs=nd.src?[nd.src]:S.nodes;
+  for(const s of srcs){
+   if(s===nd.dst||(nd.whOnly&&s.type==='W'))continue;
+   if(nd.exProc&&s.type==='W'&&s.proc)continue;
+   const av=avail(S,s,nd.k),load=Math.min(P.cap,nd.amt,av);
+   if(load<Math.min(.3,nd.amt*.9)||load<=1e-4)continue;
+   const d=D[t.at][s.id]+D[s.id][dst];
+   if(!isFinite(d))continue;
+   const sc=nd.urg*(.3+.7*load/P.cap)/(d+30);
+   if(sc>bs){bs=sc;b={nd,src:s,load}}
+  }
+ }
+ return b;
+}
+function go(S,t,to,phase){
+ t.phase=phase;
+ if(t.at===to){t.state=phase==='toSrc'?'load':'unload';t.wait=1;return}
+ const p=route(S,t.at,to);
+ if(!p){t.state='idle';return}
+ t.path=p;t.i=0;t.p=0;t.state='move';
+}
+function dispatch(S){
+ let L=null;
+ for(const t of S.trucks){
+  if(t.state!=='idle')continue;
+  if(t.retire){t.dead=true;continue}
+  if(t.cool>0){t.cool--;continue}
+  if(!L)L=needs(S);
+  const b=pick(S,t,L);
+  if(!b){t.cool=3;continue}
+  const items=[{k:b.nd.k,amt:b.load}];b.nd.amt-=b.load;
+  if(S.P.mix){let room=S.P.cap-b.load;
+   for(const nd of L){if(room<.3||items.length>=4)break;if(nd===b.nd||nd.dst!==b.nd.dst||nd.amt<.1||(nd.src&&nd.src!==b.src)||(nd.whOnly&&b.src.type==='W')||(nd.exProc&&b.src.type==='W'&&b.src.proc))continue;
+    const used=items.filter(x=>x.k===nd.k).reduce((s2,x)=>s2+x.amt,0),av=avail(S,b.src,nd.k)-used,q=Math.min(room,nd.amt,av);
+    if(q<Math.min(.3,nd.amt*.9))continue;items.push({k:nd.k,amt:q});nd.amt-=q;room-=q}}
+  for(const it of items){b.src.res[it.k]+=it.amt;b.nd.dst.inb[it.k]+=it.amt}
+  t.job={src:b.src.id,dst:b.nd.dst.id,items};S.acc.trips++;if(items.length>1)S.acc.mixTrips++;
+  go(S,t,b.src.id,'toSrc');
+ }
+ if(S.trucks.some(t=>t.dead))S.trucks=S.trucks.filter(t=>!t.dead);
+}
+function truckEnergy(S,t,km,rail){
+ const lf=.7+.3*t.load/S.P.cap;
+ if(rail){S.acc.railKm+=km;return use(S,km*K.railMJ*lf/1000,'elec','truck')}
+ if(t.kind==='ev')return use(S,km*K.eMJ*lf/1000,'elec','truck');
+ const g=km*K.dMJ*lf/1000;
+ if(t.kind==='bio'){const f=use(S,g,'bio','truck');if(f>=1)return 1;return f+(1-f)*use(S,g*(1-f),'diesel','truck')}
+ return use(S,g,'diesel','truck');
+}
+function step(S,t){
+ if(t.state==='load'||t.state==='unload'){
+  if(--t.wait>0)return;
+  const j=t.job,s=S.nodes[j.src],d=S.nodes[j.dst];
+  if(t.state==='load'){
+   t.load=0;
+   for(const it of j.items){const q=Math.max(0,Math.min(it.amt,s.st[it.k]));s.st[it.k]-=q;s.res[it.k]=Math.max(0,s.res[it.k]-it.amt);it.q=q;t.load+=q}
+   t.cg=j.items.length>1?'mix':j.items[0].k;
+   if(t.load<.01){for(const it of j.items)d.inb[it.k]=Math.max(0,d.inb[it.k]-it.amt);t.job=null;t.cg=null;t.load=0;t.state='idle';return}
+   go(S,t,j.dst,'toDst');
+  }else{
+   for(const it of j.items){const k=it.k,q=it.q||0;
+    d.st[k]+=q;d.inb[k]=Math.max(0,d.inb[k]-it.amt);
+    if(S.price&&(k[0]==='s'||k==='chem'||k==='comp'||k==='feed')){const v=q*keyPrice(S,k);if(d.type==='F')d.dCost+=v;if(s.type==='F')s.dRev+=v}
+    if(k[0]==='s'&&d.type==='F'&&d.first===null&&q>0){d.first=S.day;log(S,d.name+'に初めて種子が到着（'+CI[k.slice(2)].n+' '+q.toFixed(2)+' t、'+s.name+'から）','seed')}}
+   t.load=0;t.cg=null;t.job=null;t.state='idle';
+  }
+  return;
+ }
+ if(t.state!=='move')return;
+ let time=1;
+ for(let g=0;g<50;g++){
+  const a=t.path[t.i],b=t.path[t.i+1],e=S.eix[a][b];
+  if(!e){t.state='idle';return}
+  if(e.closed>0){const goal=t.path[t.path.length-1];t.at=a;t.p=0;const np=route(S,a,goal);if(!np){t.stall=true;t.blocked=true;return}t.blocked=false;t.path=np;t.i=0;if(np.length<2){t.state=t.phase==='toSrc'?'load':'unload';t.wait=1;return}continue}
+  if(t.p>e.len)t.p=e.len;
+  const dir=e.a===a?0:1,v=edgeSpeed(S,e,dir),km=Math.min(time*v,e.len-t.p);
+  const f=km>1e-9?truckEnergy(S,t,km*edgeEnergy(e,dir,t.kind==='ev'),e.type==='rail'):1;
+  t.stall=f<.95;
+  t.p+=km*f;time-=km*f/v;S.acc.km+=km*f;S.acc.hrs+=km*f/v;
+  if(t.p>=e.len-1e-9){e.flow+=t.load+.3;t.i++;t.p=0;t.at=b;if(t.i>=t.path.length-1){t.state=t.phase==='toSrc'?'load':'unload';t.wait=1;return}if(time>1e-9&&!t.stall)continue}
+  break;
+ }
+}
+
+/* ---------- 農場 ---------- */
+function plant(S,f){S.payer=f;try{plant0(S,f)}finally{S.payer=null}}
+function plant0(S,f){
+ const P=S.P,k=f.plan,c=CI[k],i=c.i,pa=Math.min(f.planA,f.st['s:'+k]/c.seed);
+ if(pa<1)return;
+ f.st['s:'+k]-=pa*c.seed;
+ const rt=fertRate(S,f,k),cs=P.chemShare/100;
+ const tc=pa*rt.chem,tm=pa*rt.comp;
+ let ch=Math.min(f.st.chem,tc*cs),co=Math.min(f.st.comp,tm*(1-cs));
+ const cov=()=>(tc>0?ch/tc:0)+(tm>0?co/tm:0);
+ if(cov()<1&&tc>0)ch+=Math.min(f.st.chem-ch,(1-cov())*tc);
+ if(cov()<1&&tm>0)co+=Math.min(f.st.comp-co,(1-cov())*tm);
+ f.st.chem-=ch;f.st.comp-=co;
+ const ss=soilSup(S,f,c),A=S.acc,g=P.green/100,soilOK=cl(f.soil/.85,0,1);
+ let rmin=1,ren=0,non=0;const up=[0,0,0];
+ for(let j=0;j<3;j++){
+  const need=c.npk[j]*pa;if(need<=0)continue;
+  const sSoil=(j===0?K.avF[0]*f.N:j===1?K.avF[1]*f.Pp:K.avF[2]*f.Kp)*pa,sRot=(j===0?minN(f,cropDays(f,c)):0)*pa,sRes=0;
+  const sCh=ch*K.chemC[j],sCo=co*K.compC[j]*K.compAv[j],tot=sSoil+sRot+sRes+sCh+sCo,sc=Math.min(1,need/Math.max(1e-9,tot));up[j]=Math.min(need,tot);
+  rmin=Math.min(rmin,tot/need);
+  A.nut.soil[j]+=sSoil*sc;A.nut.comp[j]+=sCo*sc;A.nut.fix[j]+=(sRot+sRes)*sc;
+  if(j===0){A.nut.gasN[j]+=sCh*(1-g)*sc;A.nut.green[j]+=sCh*g*sc}else A.nut.mined[j]+=sCh*sc;
+  const chRen=j===0?g*S.fertRen:0;
+  ren+=(sSoil*soilOK+sRot+sRes+sCo+sCh*chRen)*sc;non+=(sSoil*(1-soilOK)+sCh*(1-chRen))*sc;
+ }
+ let nf=.3+.7*Math.min(1,rmin);
+ const ops=pa*c.ops,e=P.ev/100;
+ const fD=use(S,ops*(1-e),'diesel','ops'),rD=S.lr,fE=use(S,ops*e*K.eMJ/K.dMJ,'elec','ops'),rE=S.lr;
+ nf*=.5+.5*((1-e)*fD+e*fE);
+ const R=f.rain*S.wx.rainF,dd=Math.max(30,isFinite(f.estD[i])?f.estD[i]:c.days),D0=doy(S);let ws=0;for(let d=0;d<dd;d++)ws+=1+.4*Math.sin((D0+d-130)/365*6.283);
+ const effR=R*ws/365*.8+100;
+ const dryF=cl(effR/c.cwr,.2,1),exF=R>c.p[1]?cl(1-(R-c.p[1])/c.p[1],.3,1):1,sf=dryF*exF,eIrr=0,rI=0;
+ const wDay=f.irr?pa*10*Math.max(0,c.cwr-effR)/dd:0;
+ const eTot=ops*(1-e)+ops*e*K.eMJ/K.dMJ+eIrr+ch*9+co*K.compGJ,eRen=rD+rE+rI+ch*9*S.fertRen+co*K.compGJ;
+ const ns=ren/Math.max(1e-9,ren+non),es=eRen/Math.max(1e-9,eTot);
+ Object.assign(f,{cur:k,pa,nf,sf,chemA:ch,compA:co,ns,es,stage:'grow',gdd:0,days:0,tfs:0,frost:0,plan:null,planA:0,up,wDay,dryF,exF,wNeedC:0,wGotC:0,wWarn:false});
+}
+// 収穫時の養分収支（1 haあたり kg）と土壌炭素（t C/ha）
+function nutBal(S,f,c,pa,mono){
+ const P=S.P,A=S.acc,R=f.rain*S.wx.rainF,dd=f.days||cropDays(f,c),up=(f.up||[0,0,0]).map(v=>v/pa);
+ const inCh=K.chemC.map(v=>v*f.chemA/pa),inCo=K.compC.map(v=>v*f.compA/pa),mn=minN(f,dd);
+ const exp=K.expF.slice();if(!P.residue)exp[2]=.9;
+ const pools=['N','Pp','Kp'];
+ for(let j=0;j<3;j++){
+  const rem=up[j]*(P.residue?exp[j]:1),ret=up[j]-rem;
+  let d=inCh[j]+inCo[j]+(j===0?mn:0)-up[j]+ret*.5;
+  if(j===0&&c.fix)d+=30;
+  let loss=0;
+  if(j===0){const sur=Math.max(0,inCh[0]+inCo[0]*K.compAv[0]+mn-up[0]);loss=sur*.3*Math.min(1.5,R/1000);f.lastLeach=loss;f.leachN+=loss*pa;A.leachN+=loss*pa;
+   const n2o=(inCh[0]+inCo[0]+ret)*K.ef1*pa;f.n2o+=n2o;const co2e=n2o*44/28*K.gwpN2O/1000;A.n2o+=co2e;A.co2+=co2e}
+  else if(j===1)loss=.02*Math.max(0,d);else loss=.1*Math.max(0,d);
+  if(j===0){const pl=Math.max(0,f.N+d)*.2*Math.min(1.5,R/1000);loss+=pl;f.leachN+=pl*pa;A.leachN+=pl*pa;f.lastLeach+=pl}
+  f[pools[j]]=cl(f[pools[j]]+d-loss,0,[300,400,600][j]);
+ }
+ const resC=P.residue?Math.min(3,1.5*c.y/4):0,dSoc=resC*.15+(f.compA/pa)*.25*.3-(mono<1?.5:0);
+ f.soc=Math.max(5,f.soc+dSoc);A.socCO2-=dSoc*pa*44/12;A.co2-=dSoc*pa*44/12;
+ f.soil=cl(f.soc/K.socRef,.2,1.2);
+}
+function harvest(S,f){
+ const P=S.P,c=CI[f.cur],pa=f.pa,mono=f.prev===f.cur&&!c.fix?.9:1;
+ const tsf=cl(f.tfs/Math.max(1,f.days)*1.15,.25,1),frf=Math.max(.3,.85**f.frost),gf=Math.min(1,f.gdd/c.gdd);
+ const wf=f.wNeedC>0?f.exF*(f.dryF+(1-f.dryF)*Math.min(1,f.wGotC/f.wNeedC)):f.sf;
+ f.lastF={t:tsf,fr:frf,g:gf,w:wf};
+ const y=pa*c.y*cl(f.soil,.3,1.1)*f.nf*wf*tsf*frf*gf*mono*(.92+.16*S.r());
+ const s0=f.soil;nutBal(S,f,c,pa,mono);
+ let netNeed=0;for(const o of typ(S,'F'))if(o.plan===c.k&&o!==f)netNeed+=Math.max(0,o.planA*c.seed-o.st['s:'+c.k]-o.inb['s:'+c.k]);
+ const short=cropSup(S,c)<.8?2.5:1;
+ const sv=Math.min(y*.3,pa*c.seed*P.saveF*short+netNeed);f.st['s:'+c.k]+=sv;f.st['c:'+c.k]+=y-sv;S.acc.harv+=y;
+ const sus=(f.es+f.ns)/2*(f.soil>=s0-1e-9?1:cl(f.soil/s0,0,1));
+ S.harvLog[c.i].push({d:S.day,y,s:sus});
+ f.dRev+=(y-sv)*S.price.crop[c.i]+S.P.subsidy*pa;
+ f.lastY=y/pa;f.lastSus=sus;f.harv++;f.prev=f.cur;f.cur=null;f.stage='idle';f.idle=0;f.pa=0;
+ if(f.soil<.5&&!f.soilWarn){f.soilWarn=true;log(S,f.name+'の土壌肥沃度が0.5を下回りました','warn')}
+ if(f.soil>.6)f.soilWarn=false;
+ planCrop(S,f);
+}
+
+/* ---------- 肥料工場 ---------- */
+function produce(S,w,q){
+ const g=S.P.green/100,R=S.res;
+ const nG=S.P.nTech==='bat'?K.nGasBAT:K.nGasAvg,gas=q*(.2*nG*(1-g)+K.pGJ+K.kGJ),elec=q*(.2*K.nGreen*g+K.granGJ),rock=q*K.pRock,ore=q*K.kOre;
+ let f=Math.min(1,R.phos/rock,R.pot/ore,gas>0?R.gas/gas:1);
+ if(f<=1e-6)return;
+ const fe=use(S,elec*f,'elec','fert'),re=S.lr;f*=fe;
+ use(S,gas*f,'gas','fert');
+ R.phos-=rock*f;R.pot-=ore*f;S.acc.mat.phos+=rock*f;S.acc.mat.pot+=ore*f;
+ w.st.chem+=q*f;S.acc.fert+=q*f;
+ const tot=(gas+elec)*f;if(tot>0)S.fertRen=S.fertRen*.9+.1*(re/tot);
+}
+
+/* ---------- 日次処理 ---------- */
+function daily(S){
+ const P=S.P,A=S.acc;S.day++;
+ const D=doy(S),sn=Math.sin((D-80)/365*6.283),ts=tSea(D);
+ if(D===0||S.day===1)newYear(S);
+ updPrices(S);
+ const F=typ(S,'F'),W=typ(S,'W'),M=typ(S,'M');
+ let gen=0;
+ for(const f of F)gen+=P.solar*3.4*(1+.35*sn)*cl(1.25-f.rain/2500,.6,1.2)*.0036;
+ for(const w of W)gen+=P.wind*24*cl(.18+w.alt/6000,.15,.5)*(1-.2*sn)*.0036;
+ const cap=P.battery*3.6,nb=S.bat+gen;A.gen=gen;A.cut=Math.max(0,nb-cap);S.bat=Math.min(cap,nb);
+ const plants=W.filter(w=>w.plant);
+ for(const w of plants)if(w.st.chem<200&&P.chemProd>0)produce(S,w,P.chemProd/plants.length);
+ for(const w of W){
+  w.amb=w.temp+ts+S.wx.anom;
+  for(const c of CROPS)w.st['s:'+c.k]*=1-c.sd;
+  for(const c of STORE){
+   const k=c.key,q=w.st[k];if(q<=0)continue;
+   const dT=w.amb<c.st[0]?c.st[0]-w.amb:w.amb>c.st[1]?w.amb-c.st[1]:0;
+   let m=1;
+   if(dT>0){if(w.ac){const fr=use(S,q*K.storeGJ*dT,'elec','store');m=fr+(1-fr)*c.mm}else m=c.mm}
+   w.st[k]=q*(1-c.loss*m);
+  }
+ }
+ process(S,W);
+ trade(S,W);
+ const rape=CI.rape;
+ if(P.bio>0&&S.bio<80){
+  let need=Math.min(6,(80-S.bio)/K.bioGJ);const keep=totDem(S,rape.i)*2/W.length;
+  for(const w of W){const q=Math.min(need,w.st['c:rape']-w.res['c:rape']-keep);if(q>0){w.st['c:rape']-=q;S.bio+=q*K.bioGJ;A.bio+=q;need-=q;use(S,q*K.bioProc,'elec','bio')}}
+ }
+ S.bioDem=S.bioDem*.97+.03*A.bio;
+ for(const f of F){
+  const amb=f.temp+ts+S.wx.anom;
+  {const dc=K.kSoc*f.soc/365;f.soc-=dc;f.soil=cl(f.soc/K.socRef,.2,1.2)}
+  for(const c of CROPS){const k='c:'+c.k;f.st['s:'+c.k]*=1-c.sd;if(f.st[k]>0){const bad=amb<c.st[0]||amb>c.st[1];f.st[k]*=1-c.loss*(bad?c.mm:1.5)}}
+  if(f.herd){
+   const need=f.herd*K.feedKg/1000,eat=Math.min(f.st.feed,need),fr=need>0?eat/need:0;f.st.feed-=eat;A.feedEat+=eat;A.feedNeed+=need;
+   const out=f.herd*K.animKg/1000*(.3+.7*fr);f.st['q:anim']+=out;f.st.comp+=f.herd*K.manure/1000;A.manure+=f.herd*K.manure/1000;
+   S.payer=f;use(S,f.herd*K.liveGJ,'elec','live');S.payer=null;f.dRev+=out*PI.anim.retail*.5*S.price.food[FOODS.findIndex(x=>x.key==='q:anim')];const m=f.herd*K.ch4/365*K.gwp/1000;A.ch4+=m;A.co2+=m;
+   if(fr<.5&&!f.feedWarn){f.feedWarn=true;log(S,f.name+'で飼料が不足しています（必要量の'+Math.round(fr*100)+'%）','warn')}if(fr>.8)f.feedWarn=false;
+  }
+  f.st['q:anim']*=1-PI.anim.loss*1.5;
+  if(f.stage==='idle'){
+   f.idle++;f.soc+=.003;
+   if(!f.plan){if(f.idle%10===0)planCrop(S,f);continue}
+   if(f.idle>=K.prep){
+    const c=CI[f.plan],sN=f.planA*c.seed,full=f.st['s:'+f.plan]>=sN*.98,ok=inWin(c,D)&&amb>=c.tb+2;
+    if(ok){
+     f.ww=(f.ww||0)+1;
+     const fert=fertCov(S,f)>=.9;
+     if((full&&(fert||f.ww>=12))||(f.st['s:'+f.plan]>=sN*.15&&f.ww>=25))plant(S,f);
+     else if(f.ww>=20&&f.ww%10===0&&f.st['s:'+f.plan]+f.inb['s:'+f.plan]<sN*.15){f.plan=null;planCrop(S,f)}
+    }else{f.ww=0;if(f.idle%7===0&&toWin(c,D)>25){f.plan=null;planCrop(S,f)}}
+   }
+  }else{
+   const c=CI[f.cur];f.days++;f.gdd+=Math.max(0,amb-c.tb);f.tfs+=dailyTF(c,amb);
+   if(amb-6<c.frost){f.frost++;if(f.frost===1)log(S,f.name+'の'+c.n+'に霜害（最低気温 '+(amb-6).toFixed(1)+'℃）','warn')}
+   if(f.gdd>=c.gdd||f.days>=330)harvest(S,f);
+  }
+ }
+ water(S,F,D);
+ farmEcon(S,F);
+ let tf=0,td=0;
+ for(const m of M){
+  let mc=0,md=0;
+  FOODS.forEach((f,i)=>{
+   const k=f.key,d=m.pop*f.diet,q=Math.min(m.st[k],d);m.st[k]-=q;A.cons[i]+=q;A.dem[i]+=d;mc+=q;md+=d;A.foodSpend+=q*f.retail*S.price.food[i];
+   const w=q*K.waste*K.compYield;if(m.st.comp<400){m.st.comp+=w;use(S,w*K.compGJ,'elec','comp')}
+   m.st[k]*=1-f.loss*3;
+  });
+  m.fill=mc/md;tf+=mc;td+=md;
+  if(m.st.comp<400&&P.sludge>0){m.st.comp+=P.sludge;use(S,P.sludge*K.compGJ,'elec','comp')}
+ }
+ disasters(S);
+ for(const e of S.edges){e.flow*=.93;const T=e.temp+ts+S.wx.anom,wet=S.r()<cl(e.rain*S.wx.rainF/2500,.05,.6)*.5;e.wx=wet?(T<0?2:1):(T<-2?3:0)}
+ depleteCheck(S);
+ if(S.day%5===0)CROPS.forEach(c=>{if(S.lost[c.k])return;let q=0;for(const n of S.nodes)q+=n.st['s:'+c.k];for(const f of F)if(f.cur===c.k)q+=1;if(q<1e-5){S.lost[c.k]=S.day;log(S,c.n+'の種子がネットワークから失われました','warn')}});
+ record(S,F);
+ S.acc=newAcc();
+}
+function trade(S,W){
+ const P=S.P,A=S.acc;if(!P.trade)return;
+ const port=W.find(w=>w.port)||W[0];
+ if(S.shock>0){S.shock--;if(S.shock===0)log(S,'輸入が再開しました')}
+ else if(P.shock>0&&S.r()<P.shock/100/365){S.shock=60+Math.floor(S.r()*120);log(S,'海外の供給が途絶え、輸入が止まりました（'+S.shock+'日間）','warn')}
+ const open=S.shock<=0,tf=1+P.tariff/100;let cap=P.importCap;
+ if(open&&P.impFood){
+  FOODS.forEach((f,j)=>{
+   if(cap<=0)return;let st=0;for(const n of S.nodes)st+=n.st[f.key]+n.inb[f.key];
+   if(f.prod&&f.prod.src)for(const n of S.nodes)st+=n.st['c:'+f.prod.src]*f.prod.yld;
+   const tg=foodDem(S,f)*P.impDays;if(st>=tg)return;
+   const q=Math.min(tg-st,cap,foodDem(S,f)*3);port.st[f.key]+=q;cap-=q;
+   A.impT+=q;A.impF[j]+=q;A.impKcal+=q*f.nut[0]*1e4;A.impYen+=q*f.retail*.7*tf;
+  });
+  let ch=0;for(const n of S.nodes)ch+=n.st.chem+n.inb.chem;
+  if(ch<60&&cap>0){const q=Math.min(cap,30);port.st.chem+=q;cap-=q;A.impT+=q;A.impYen+=q*K.pChem*tf}
+ }
+ if(open){
+  const y=S.win[S.win.length-1];
+  if(y&&P.impMin>0){const sh=P.impMin/100;for(const k of ['phos','pot']){const q=y.mat[k]*sh;S.res[k]+=q;A.impYen+=q*(k==='phos'?20000:30000)*tf}}
+  if(y&&P.impFuel>0){const sh=P.impFuel/100;for(const k of ['oil','gas']){const q=y.fuel[k]*sh;S.res[k]+=q;A.impYen+=q*(k==='oil'?2000:1500)*tf}}
+ }
+ if(P.export)CROPS.forEach((c,i)=>{
+  const tg=totDem(S,i)*P.stockDays*1.5;let st=0;for(const w of W)st+=w.st['c:'+c.k];
+  if(st<=tg)return;let q=Math.min(st-tg,20);
+  for(const w of W){const t=Math.min(q,Math.max(0,w.st['c:'+c.k]-w.res['c:'+c.k]));w.st['c:'+c.k]-=t;q-=t;A.expT+=t;A.expYen+=t*S.price.crop[i]*.9}
+ });
+}
+function disasters(S){
+ const P=S.P;let ch=false;
+ for(const e of S.edges){
+  if(e.closed>0){e.closed--;if(e.closed===0){ch=true;log(S,S.nodes[e.a].name+'〜'+S.nodes[e.b].name+'の'+(e.type==='rail'?'鉄道':'道路')+'が復旧しました')}continue}
+  const p=P.disaster/2000*(1+e.rain*S.wx.rainF/1500+e.maxAlt/1500)*(e.wx===1||e.wx===2?3:1)*(e.type==='rail'?.5:1);
+  if(S.r()<p){closeEdge(S,e,3+Math.floor(S.r()*18));ch=true}
+ }
+ if(ch){paths(S);reroute(S)}
+}
+function closeEdge(S,e,days){e.closed=days;log(S,S.nodes[e.a].name+'〜'+S.nodes[e.b].name+'の'+(e.type==='rail'?'鉄道':'道路')+'が'+(e.maxAlt>800?'土砂崩れ':'冠水')+'で寸断（'+days+'日間）','warn')}
+function cutRandom(S){const open=S.edges.filter(e=>!(e.closed>0));if(!open.length)return null;const e=open[Math.floor(S.r()*open.length)];closeEdge(S,e,14);paths(S);reroute(S);return e}
+function netReach(S){const n=S.nodes.length;let ok=0;for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(i!==j&&isFinite(S.D[i][j]))ok++;return ok/Math.max(1,n*(n-1))}
+function farmEcon(S,F){
+ const P=S.P,A=S.acc;
+ for(const f of F){
+  if(f.dRev==null){f.dRev=0;f.dCost=0;f.prof12=0;f.revY=0;f.costY=0;f.loss=0}
+  let h=(f.herd||0)*K.liveH/365;
+  if(f.stage==='grow'){const c=CI[f.cur];h+=c.labor*f.pa/Math.max(30,isFinite(f.estD[c.i])?f.estD[c.i]:c.days)}
+  f.dCost+=h*P.wage+(!f.exited&&(f.allowed.length||f.herd)?f.area*K.fixHa/365:0);A.hFarm+=h;
+  A.farmRev+=f.dRev;A.farmCost+=f.dCost;f.revY+=f.dRev;f.costY+=f.dCost;
+  f.prof12=f.prof12*(364/365)+(f.dRev-f.dCost);f.dRev=0;f.dCost=0;
+ }
+}
+function laborCap(S,f,c){return Math.max(0,(f.workers||S.P.workers)*1800-(f.herd||0)*K.liveH)/c.labor}
+function water(S,F,D){
+ const P=S.P,A=S.acc,sea=1+.5*Math.sin((D-60)/365*6.283),env=P.envFlow/100;
+ const ord=F.slice().sort((a,b)=>b.alt-a.alt);
+ for(const f of F){f.wUp=0;f.down=F.filter(o=>o!==f&&o.alt<f.alt-50&&Math.hypot(o.x-f.x,o.y-f.y)<70)}
+ for(const f of ord){
+  const inflow=P.river*1000*(f.rain*S.wx.rainF/1000)*sea+f.wUp;f.wIn=inflow;
+  const crop=f.stage==='grow'?f.wDay||0:0,need=crop+(f.herd||0)*K.animWater;
+  let take=Math.min(need,inflow*(1-env)),gw=0;
+  if(need-take>0&&f.irr)gw=Math.min(need-take,S.res.gw);
+  S.payer=f;const fe=use(S,take*K.riverGJ+gw*K.gwGJ,'elec','ops');S.payer=null;
+  const got=(take+gw)*fe;S.res.gw-=gw*fe;f.wTake=take*fe;f.wGwT=gw*fe;
+  A.wRiver+=take*fe;A.wGw+=gw*fe;A.wNeed+=need;A.wGot+=got;
+  if(crop>0){f.wNeedC+=crop;f.wGotC+=Math.min(crop,got);if(f.wGotC<f.wNeedC*.5&&f.days>20&&!f.wWarn){f.wWarn=true;log(S,f.name+'で灌漑用水が不足しています（今作の'+Math.round(f.wGotC/f.wNeedC*100)+'%）','warn')}}
+  const left=inflow-take;if(f.down.length)for(const o of f.down)o.wUp+=left*.5/f.down.length;
+ }
+ const rech=P.recharge*1000*S.wx.rainF;A.wRech=rech;S.res.gw=Math.min(S.res0.gw,S.res.gw+rech);
+}
+function process(S,W){
+ const PR=W.filter(w=>w.proc);if(!PR.length)return;
+ const fN=feedNeed(S);
+ for(const w of PR){
+  let cap=S.P.procCap;
+  for(const p of PROD){
+   if(!p.src)continue;
+   const k='q:'+p.k,rk='c:'+p.src,need=Math.max(0,foodDem(S,p)*20/PR.length-w.st[k]);
+   let inp=Math.min(need/p.yld,Math.max(0,w.st[rk]-w.res[rk]),cap);if(inp<=0)continue;
+   inp*=use(S,inp*p.gj,'elec','proc');
+   w.st[rk]-=inp;w.st[k]+=inp*p.yld;w.st.feed+=inp*p.feed;cap-=inp;
+  }
+  if(fN>0){
+   const need=Math.max(0,fN*14/PR.length-w.st.feed);
+   for(const [ck,sh] of [['maize',.75],['soy',.25]]){
+    const keep=popT(S)*CI[ck].diet*20/W.length,q=Math.min(need*sh,Math.max(0,w.st['c:'+ck]-w.res['c:'+ck]-keep),cap);
+    if(q<=0)continue;const f=use(S,q*K.millGJ,'elec','proc');w.st['c:'+ck]-=q*f;w.st.feed+=q*f;cap-=q*f;
+   }
+  }
+ }
+}
+function newYear(S){
+ const P=S.P,r=S.r,W=S.wx;W.year++;
+ if(S.day>300)for(const f of typ(S,'F')){
+  if(f.exited||f.revY==null)continue;
+  const pf=f.revY-f.costY;f.lastProfit=pf;f.revY=0;f.costY=0;
+  if(pf<0&&(f.allowed.length||f.herd)){f.loss++;if(f.loss===1)log(S,f.name+'が赤字（'+Math.round(pf/1e4)+'万円）。作付けを縮小します','warn')}else f.loss=0;
+  if(P.exit&&f.loss>=3){f.exited=true;f.plan=null;f.herd=0;log(S,f.name+'が3年連続の赤字で離農しました','warn')}
+ }
+ const g=Math.sqrt(-2*Math.log(1-r()))*Math.cos(6.283*r());
+ W.trend=(S.day/365)*(P.warm||0);W.anom=g*(P.sigma||0)+W.trend;
+ const dr=r()<(P.drought||0)/100;W.rainF=dr?.5+.15*r():.9+.2*r();
+ W.label=dr?'干ばつ':W.anom-W.trend<-1.3*P.sigma&&P.sigma>0?'冷夏・寒冬':W.anom-W.trend>1.3*P.sigma&&P.sigma>0?'猛暑・暖冬':'平年並み';
+ if(S.day>1||W.label!=='平年並み')log(S,(Math.floor(S.day/365)+1)+'年目の気象：'+W.label+'（気温偏差 '+(W.anom>=0?'+':'')+W.anom.toFixed(1)+'℃、降水 '+Math.round(W.rainF*100)+'%）',W.label==='平年並み'?'':'warn');
+}
+function cropSup(S,c){
+ const h=S.hist[S.hist.length-1];if(!h)return 1;let s=0,n=0;
+ FOODS.forEach((f,j)=>{if(f.crop===c||(f.prod&&f.prod.src===c.k)){s+=h.sup[j];n++}});
+ if(c.k==='maize'||c.k==='soy'){s+=h.feedR;n++}
+ return n?s/n:1;
+}
+function updPrices(S){
+ const P=S.P,h=S.hist[S.hist.length-1],el=P.elastic,L=h?h.left:{oil:1,gas:1,phos:1,pot:1};
+ const sq=v=>1/Math.sqrt(Math.max(.05,v));
+ const food=FOODS.map((f,j)=>h?cl(1+el*(1-h.sup[j]),.7,3):1);
+ S.price={food,diesel:K.pDiesel*sq(L.oil),grid:K.pGrid*(.5+.5*sq(L.gas)),gas:K.pGas*sq(L.gas),
+  chem:K.pChem*(.3+.3*sq(L.gas)+.2*sq(L.phos)+.2*sq(L.pot)),crop:CROPS.map(c=>c.price*cl(1+el*(1-cropSup(S,c)),.7,3))};
+ S.price.idx=FOODS.reduce((s,f,j)=>s+f.diet*f.retail*food[j],0)/FOODS.reduce((s,f)=>s+f.diet*f.retail,0);
+}
+function keyPrice(S,k){const p=S.price;if(k==='chem')return p.chem;if(k==='comp')return K.pComp;if(k==='feed')return K.pFeed;if(k[0]==='s'){const c=CI[k.slice(2)];return p.crop[c.i]*c.seedX}if(k[0]==='c')return p.crop[CI[k.slice(2)].i];return 0}
+function cropSus(S){
+ const tr=S.win.reduce((s,w)=>s+w.trRen,0)/Math.max(1e-9,S.win.reduce((s,w)=>s+w.E.truck,0));
+ return CROPS.map((c,i)=>{
+  const L=S.harvLog[i];while(L.length&&L[0].d<S.day-365)L.shift();
+  const Y=L.reduce((s,h)=>s+h.y,0);if(Y<=0)return 0;
+  return .8*L.reduce((s,h)=>s+h.y*h.s,0)/Y+.2*tr;
+ });
+}
+function foodSus(S,cs){
+ return FOODS.map(f=>{
+  if(f.crop)return cs[f.crop.i];
+  if(f.prod.src)return cs[CI[f.prod.src].i];
+  return .4*cs[CI.maize.i]+.2*cs[CI.soy.i]+.2*cs[CI.wheat.i]+.2*cs[CI.rape.i];
+ });
+}
+function record(S,F){
+ const A=S.acc,Ein=Object.values(A.E).reduce((a,b)=>a+b,0);
+ S.win.push({...A,Ein});if(S.win.length>120)S.win.shift();
+ S.tot.co2+=A.co2;
+ const W=S.win,w60=W.slice(-60),n60=w60.length,pop=typ(S,'M').reduce((s,m)=>s+m.pop,0)*1000;
+ const cons=FOODS.map((_,i)=>w60.reduce((s,w)=>s+w.cons[i],0)),dem=FOODS.map((_,i)=>w60.reduce((s,w)=>s+w.dem[i],0));
+ const imp=FOODS.map((_,i)=>w60.reduce((s,w)=>s+w.impF[i],0)),cs0=cropSus(S),csB=foodSus(S,cs0),cs=csB.map((v,i)=>v*(1-cl(imp[i]/Math.max(1e-9,cons[i]),0,1))),sup=cons.map((v,i)=>v/Math.max(1e-9,dem[i])),pers=sup.map((v,i)=>v*cs[i]);
+ const nutS=NUT.map((nu,j)=>cons.reduce((s,v,i)=>s+v*FOODS[i].nut[j]*1e4,0)/(n60*pop*nu[2]));
+ const nutP=NUT.map((nu,j)=>cons.reduce((s,v,i)=>s+v*cs[i]*FOODS[i].nut[j]*1e4,0)/(n60*pop*nu[2]));
+ const sm=f=>W.reduce((s,w)=>s+f(w),0),ein=sm(w=>w.Ein),days=W.length;
+ const food=sm(w=>w.cons.reduce((s,v,i)=>s+v*FOODS[i].nut[0]*1e4*K.kcalGJ,0));
+ const rate={oil:sm(w=>w.fuel.oil),gas:sm(w=>w.fuel.gas),phos:sm(w=>w.mat.phos),pot:sm(w=>w.mat.pot),gw:Math.max(0,sm(w=>w.wGw)-sm(w=>w.wRech))};
+ const yrs={};for(const k in rate){const r=rate[k]/days*365;yrs[k]=S.res[k]<=0?0:r>1e-9?S.res[k]/r:Infinity}
+ const minY=Math.min(...Object.values(yrs)),ren=ein>0?sm(w=>w.ren)/ein:0,eroi=ein>0?food/ein:0;
+ const cov=F.filter(f=>f.allowed.length).length?F.filter(f=>f.allowed.length&&(f.stage==='grow'||(f.plan&&f.st['s:'+f.plan]>=f.planA*CI[f.plan].seed*.98))).length/F.filter(f=>f.allowed.length).length:0;
+ const reach=F.filter(f=>f.first!==null).length/Math.max(1,F.filter(f=>f.allowed.length).length);
+ const soil=F.reduce((s,f)=>s+f.soil,0)/F.length;
+ const nutAvg=nutS.reduce((s,v)=>s+Math.min(1,v),0)/NUT.length,persAvg=nutP.reduce((s,v)=>s+Math.min(1,v),0)/NUT.length;
+ const act=F.filter(f=>!f.exited&&(f.allowed.length||f.herd)),profS=S.day<365?1:act.filter(f=>f.prof12>0).length/Math.max(1,act.length);
+ const idx=90*(.2*cov+.2*nutAvg+.15*persAvg+.15*cl((soil-.4)/.6,0,1)+.1*ren+.1*Math.min(1,minY/50)+.1*Math.min(1,eroi/10))+10*profS;
+ const km=sm(w=>w.km),hr=sm(w=>w.hrs);
+ const fe=sm(w=>w.feedEat),fnd=sm(w=>w.feedNeed),wn=sm(w=>w.wNeed),wg=sm(w=>w.wGot);
+ const FF=F.filter(f=>f.allowed.length);
+ const tr=sm(w=>w.trips);
+ const ck=sm(w=>w.cons.reduce((s2,v,i)=>s2+v*FOODS[i].nut[0]*1e4,0));
+ S.hist.push({selfS:ck>0?cl(1-sm(w=>w.impKcal)/ck,0,1):1,impT:sm(w=>w.impT)/days,expT:sm(w=>w.expT)/days,tradeBal:(sm(w=>w.expYen)-sm(w=>w.impYen))/days*365,shock:S.shock,closed:S.edges.filter(e=>e.closed>0).length,netReach:netReach(S),railShare:sm(w=>w.km)>0?sm(w=>w.railKm)/sm(w=>w.km):0,mixShare:tr>0?sm(w=>w.mixTrips)/tr:0,poolN:FF.reduce((s,f)=>s+f.N,0)/Math.max(1,FF.length),poolP:FF.reduce((s,f)=>s+f.Pp,0)/Math.max(1,FF.length),poolK:FF.reduce((s,f)=>s+f.Kp,0)/Math.max(1,FF.length),soc:FF.reduce((s,f)=>s+f.soc,0)/Math.max(1,FF.length),leach:sm(w=>w.leachN)/days,n2o:sm(w=>w.n2o)/days,socCO2:sm(w=>w.socCO2)/days,priceIdx:S.price.idx,profS,profAvg:act.reduce((s,f)=>s+f.prof12,0)/Math.max(1,act.length),exited:F.filter(f=>f.exited).length,irrR:wn>0?wg/wn:1,feedR:fnd>0?fe/fnd:1,ch4:A.ch4,d:S.day,anom:S.wx.anom,rainF:S.wx.rainF,spd:hr>0?km/hr:0,cov,reach:Math.min(1,reach),soil,ren,eroi,co2:A.co2,idx,sup,pers,nutS,nutP,nutAvg,persAvg,yrs,minY,
+  left:{oil:S.res.oil/S.res0.oil,gas:S.res.gas/S.res0.gas,phos:S.res.phos/S.res0.phos,pot:S.res.pot/S.res0.pot,gw:S.res0.gw>0?S.res.gw/S.res0.gw:0}});
+ if(reach>=1&&S.allReached===null){S.allReached=S.day;log(S,'栽培可能な全農場に種子が行き渡りました（'+S.day+'日目）','seed')}
+ if(S.day>30&&nutS[0]<.7&&S.day-S.lastNutWarn>45){S.lastNutWarn=S.day;log(S,'エネルギー供給率が'+Math.round(nutS[0]*100)+'%に低下','warn')}
+}
+function addNode(S,type,x,y){
+ const P=S.P,cnt=typ(S,type).length+1,n={id:S.nodes.length,type,x,y,st:z(),res:z(),inb:z()};
+ if(type==='F')Object.assign(n,{name:'農場'+cnt,tag:'農'+cnt,area:150,irr:false,soil:.85,stage:'idle',idle:0,gdd:0,days:0,tfs:0,frost:0,ww:0,pa:0,plan:null,planA:0,cur:null,prev:null,mode:'auto',first:null,lastY:null,lastSus:null,harv:0,soilWarn:false,dRev:0,dCost:0,prof12:0,revY:0,costY:0,loss:0,workers:P.workers,herd:0,soc:50,N:60,Pp:40,Kp:120,leachN:0,n2o:0});
+ else if(type==='W'){const L=String.fromCharCode(64+cnt);Object.assign(n,{name:'倉庫'+L,tag:'倉'+L,cap:P.whCap,ac:false,plant:false,proc:false,amb:0})}
+ else Object.assign(n,{name:'市場'+cnt,tag:'市'+cnt,pop:P.pop,fill:1});
+ S.nodes.push(n);climate(S,n);
+ const o=S.nodes.filter(m=>m!==n).sort((p,q)=>Math.hypot(p.x-x,p.y-y)-Math.hypot(q.x-x,q.y-y));
+ for(const m of o.slice(0,2))S.edges.push({a:m.id,b:n.id,len:0,flow:0,type:'road',closed:0});
+ paths(S);
+ if(type==='F'){if(!n.allowed.length)log(S,n.name+'を追加しましたが、この場所の気候に合う作物がありません','warn');else{planCrop(S,n);log(S,n.name+'を追加しました（'+n.allowed.map(k=>CI[k].n).join('・')+'を栽培可）')}}
+ else log(S,n.name+'を追加しました');
+ return n;
+}
+function exportScenario(S){
+ return{version:1,nodes:S.nodes.map(n=>({type:n.type,name:n.name,x:+n.x.toFixed(2),y:+n.y.toFixed(2),area:n.area,pop:n.pop,cap:n.cap,herd:n.herd,workers:n.workers,irr:n.irr?1:undefined,ac:n.ac?1:undefined,proc:n.proc?1:undefined,plant:n.plant?1:undefined,port:n.port?1:undefined,mode:n.mode&&n.mode!=='auto'?n.mode:undefined})),
+  edges:S.edges.map(e=>({a:S.nodes[e.a].name,b:S.nodes[e.b].name,type:e.type})),grid:S.custom&&S.custom.grid||null};
+}
+function tick(S){for(const t of S.trucks){step(S,t);if(t.state!=='idle'){S.acc.hDrive+=1;S.acc.logiCost+=S.P.wage}}dispatch(S);if(++S.hour%24===0)daily(S)}
+function toggleEdge(S,a,b,type){
+ const nm=t=>t==='rail'?'鉄道':'道路';
+ const i=S.edges.findIndex(e=>(e.a===a&&e.b===b)||(e.a===b&&e.b===a));
+ if(i>=0){const e=S.edges.splice(i,1)[0];if(!connected(S)){S.edges.splice(i,0,e);return'この'+nm(e.type)+'を外すとネットワークが分断されるため削除できません'}paths(S);reroute(S);return nm(e.type)+'を削除しました'}
+ S.edges.push({a,b,len:0,flow:0,type:type||'road',closed:0});paths(S);reroute(S);return nm(type)+'を追加しました';
+}
+function reroute(S){for(const t of S.trucks)if(t.state==='move'){const g=t.path[t.path.length-1];t.at=t.path[t.i];t.p=0;go(S,t,g,t.phase)}}
+function summary(S){const h=S.hist[S.hist.length-1];if(!h)return null;return{day:S.day,idx:h.idx,reach:S.allReached,cov:h.cov,nut:h.nutAvg,pers:h.persAvg,soil:h.soil,ren:h.ren,minY:h.minY,eroi:h.eroi,co2:S.tot.co2}}
+return{exportScenario,cutRandom,netReach,soilSup,minN,laborCap,keyPrice,cropSup,PROD,PI,FOODS,STORE,foodDem,feedNeed,popT,doy,tDay,toWin,inWin,WX,edgeSpeed,slopeF,addNode,suit,K,CROPS,NUT,CK,CI,build,tick,setTrucks,paths,toggleEdge,summary,avail,climate,canStore,fits,fertRate,fertReq,totDem,typ,planCrop};
+})();
+
+/*END*/
+</script>
+
+<script>
+{
+const $=s=>document.querySelector(s),html=(el,s)=>{el.innerHTML=s};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const {CROPS,NUT,CI,K,FOODS,PROD,PI,STORE}=SIM;
+const PRE={
+ base:{label:'バランス型',ev:20,bio:10,solar:150,wind:300,green:20,chemShare:60,residue:true,sludge:2},
+ fossil:{label:'化石燃料・化学肥料中心',ev:0,bio:0,solar:0,wind:0,green:0,chemShare:90,residue:false,sludge:0},
+ circ:{label:'循環型',ev:70,bio:15,solar:350,wind:600,green:80,chemShare:35,residue:true,sludge:5}
+};
+const P={seed:7,layout:'scatter',farms:12,whs:2,mkts:3,seedBank:150,temp0:20,tgrad:8,relief:2200,rain:1100,irrig:50,acShare:50,whCap:1500,minSuit:35,
+ trucks:14,cap:12,speed:55,ev:20,bio:10,solar:150,wind:300,battery:8,chemProd:6,green:20,nTech:'avg',oil:.6,gas:.8,phos:15,pot:20,sludge:2,chemShare:60,saveF:1.3,pop:6,residue:true,sigma:1,drought:10,warm:0,stockDays:120,livestock:40,herd:150,procShare:30,procCap:40,river:10,envFlow:30,aquifer:30,recharge:5,wage:1500,workers:8,subsidy:0,exit:true,elastic:1.5,disaster:2,mix:true,trade:true,impFood:true,importCap:20,impDays:30,tariff:20,impMin:0,impFuel:0,shock:10,export:true};
+let preName='バランス型';
+const CT=[
+ {g:'地図と気候（変更でリセット）',open:true,items:[
+  {k:'layout',l:'配置',sel:[['scatter','広域分散'],['hub','ハブ集約（中心に倉庫）'],['line','幹線沿い（種子バンクが端）']],rb:1},
+  {k:'farms',l:'農場数',min:3,max:24,step:1,u:'か所',rb:1},
+  {k:'whs',l:'倉庫数',min:1,max:5,step:1,u:'か所',rb:1},
+  {k:'mkts',l:'市場数',min:1,max:5,step:1,u:'か所',rb:1},
+  {k:'seed',l:'地図の乱数',min:1,max:60,step:1,u:'',rb:1},
+  {k:'temp0',l:'海抜0mの年平均気温',min:8,max:28,step:.5,u:'℃',rb:1},
+  {k:'tgrad',l:'南北の気温差',min:0,max:16,step:1,u:'℃',rb:1},
+  {k:'relief',l:'最高標高',min:0,max:4000,step:100,u:'m',rb:1},
+  {k:'rain',l:'平均年降水量',min:300,max:2500,step:50,u:'mm',rb:1},
+  {k:'minSuit',l:'作付けに必要な最低適性',min:10,max:80,step:5,u:'%',rb:1},
+  {k:'irrig',l:'灌漑のある農場の割合',min:0,max:100,step:10,u:'%',rb:1},
+  {k:'acShare',l:'空調付き倉庫の割合（倉庫A以外）',min:0,max:100,step:10,u:'%',rb:1},
+  {k:'whCap',l:'倉庫の容量',min:200,max:5000,step:100,u:'t',rb:1},
+  {k:'seedBank',l:'種子バンク初期量（各作物）',min:0,max:400,step:10,u:'ha分',rb:1}]},
+ {g:'畜産と加工',items:[
+  {k:'livestock',l:'畜産を営む農場の割合（変更でリセット）',min:0,max:100,step:10,u:'%',rb:1},
+  {k:'herd',l:'1農場の平均家畜単位（変更でリセット）',min:20,max:500,step:10,u:'LU',rb:1},
+  {k:'procShare',l:'加工設備のある倉庫の割合（倉庫A以外、変更でリセット）',min:0,max:100,step:10,u:'%',rb:1},
+  {k:'procCap',l:'倉庫1か所の加工能力',min:5,max:150,step:5,u:'t/日'}]},
+ {g:'経済と労働',items:[
+  {k:'wage',l:'時給（農作業・運転）',min:1000,max:3000,step:50,u:'円'},
+  {k:'workers',l:'1農場の働き手',min:2,max:30,step:1,u:'人'},
+  {k:'subsidy',l:'作付面積あたりの補助金',min:0,max:300000,step:10000,u:'円/ha'},
+  {k:'elastic',l:'不足に対する価格の上がりやすさ',min:0,max:3,step:.1,u:''},
+  {k:'exit',l:'赤字が3年続いた農場は離農する',chk:1}]},
+ {g:'外部との取引',items:[
+  {k:'trade',l:'域外と取引する（倉庫Aが港）',chk:1},
+  {k:'impFood',l:'食料と肥料を輸入する',chk:1},
+  {k:'export',l:'余った作物を輸出する',chk:1},
+  {k:'importCap',l:'輸入できる量の上限',min:0,max:100,step:1,u:'t/日'},
+  {k:'impDays',l:'在庫がこの日数を下回ったら輸入',min:5,max:90,step:5,u:'日'},
+  {k:'tariff',l:'輸入価格の上乗せ（関税・輸送）',min:0,max:100,step:5,u:'%'},
+  {k:'impMin',l:'リン・カリ鉱石の輸入で補う割合',min:0,max:100,step:10,u:'%'},
+  {k:'impFuel',l:'石油・天然ガスの輸入で補う割合',min:0,max:100,step:10,u:'%'},
+  {k:'shock',l:'輸入途絶の起きやすさ',min:0,max:50,step:5,u:'%/年'}]},
+ {g:'水資源',items:[
+  {k:'river',l:'河川流量の基準（年降水1000 mmあたり、農場ごと）',min:.5,max:40,step:.5,u:'千m³/日'},
+  {k:'envFlow',l:'川に残す環境流量',min:0,max:80,step:5,u:'%'},
+  {k:'aquifer',l:'地下水の貯留量（変更でリセット）',min:0,max:200,step:5,u:'百万m³',rb:1},
+  {k:'recharge',l:'地下水の涵養量（平年）',min:0,max:50,step:1,u:'千m³/日'}]},
+ {g:'気象シナリオ',items:[
+  {k:'sigma',l:'年ごとの気温のばらつき（標準偏差）',min:0,max:3,step:.1,u:'℃'},
+  {k:'drought',l:'干ばつの年が起きる確率',min:0,max:50,step:5,u:'%'},
+  {k:'warm',l:'温暖化の速さ',min:0,max:.1,step:.01,u:'℃/年'}]},
+ {g:'資源の埋蔵量（変更でリセット）',items:[
+  {k:'oil',l:'石油',min:0,max:3,step:.05,u:'PJ',rb:1},
+  {k:'gas',l:'天然ガス',min:0,max:3,step:.05,u:'PJ',rb:1},
+  {k:'phos',l:'リン鉱石',min:0,max:60,step:1,u:'kt',rb:1},
+  {k:'pot',l:'カリ鉱石',min:0,max:60,step:1,u:'kt',rb:1}]},
+ {g:'肥料の生産',items:[
+  {k:'chemProd',l:'化学肥料の生産（全工場）',min:0,max:20,step:.5,u:'t/日'},
+  {k:'nTech',l:'天然ガス法の窒素製造効率',sel:[['avg','世界平均（50 GJ/t-N）'],['bat','最良技術（34 GJ/t-N）']]},
+  {k:'green',l:'グリーンアンモニアの比率',min:0,max:100,step:5,u:'%'},
+  {k:'sludge',l:'汚泥・残渣の堆肥化（市場ごと）',min:0,max:10,step:.5,u:'t/日'},
+  {k:'chemShare',l:'施肥に占める化学肥料の基本比率',min:0,max:100,step:5,u:'%'}]},
+ {g:'エネルギー',items:[
+  {k:'ev',l:'電動化率（トラック・農機）',min:0,max:100,step:5,u:'%'},
+  {k:'bio',l:'バイオ燃料トラック比率',min:0,max:100,step:5,u:'%'},
+  {k:'solar',l:'太陽光（農場1か所あたり）',min:0,max:800,step:10,u:'kW'},
+  {k:'wind',l:'風力（倉庫1か所あたり）',min:0,max:1500,step:50,u:'kW'},
+  {k:'battery',l:'共有蓄電池',min:0,max:40,step:1,u:'MWh'}]},
+ {g:'輸送',items:[
+  {k:'trucks',l:'トラック台数',min:1,max:40,step:1,u:'台'},
+  {k:'cap',l:'積載量',min:4,max:30,step:1,u:'t'},
+  {k:'speed',l:'平均速度',min:30,max:90,step:5,u:'km/h'},
+  {k:'disaster',l:'災害による寸断の起きやすさ',min:0,max:10,step:1,u:''},
+  {k:'mix',l:'同じ行き先の荷を混載する',chk:1}]},
+ {g:'農業・市場',items:[
+  {k:'saveF',l:'自家採種（次作必要量の倍率）',min:.5,max:2.5,step:.1,u:'倍'},
+  {k:'pop',l:'市場1か所の人口',min:1,max:20,step:.5,u:'千人'},
+  {k:'stockDays',l:'倉庫の備蓄目標（需要の日数）',min:20,max:240,step:10,u:'日'},
+  {k:'residue',l:'作物残渣を土に還元',chk:1}]}
+];
+let S,CUSTOM=null;
+html($('#ctls'),CT.map(G=>`<details${G.open?' open':''}><summary>${G.g}</summary>${G.items.map(c=>c.sel?`<label class="ctl"><span>${c.l}</span><select id="c_${c.k}">${c.sel.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('')}</select></label>`:c.chk?`<label class="chk"><input type="checkbox" id="c_${c.k}"><span>${c.l}</span></label>`:`<label class="ctl"><span>${c.l}</span><output id="o_${c.k}"></output><input type="range" id="c_${c.k}" min="${c.min}" max="${c.max}" step="${c.step}"></label>`).join('')}</details>`).join(''));
+const ALL=CT.flatMap(G=>G.items);
+function syncCtls(){for(const c of ALL){const el=$('#c_'+c.k);if(c.chk)el.checked=P[c.k];else el.value=P[c.k];const o=$('#o_'+c.k);if(o)o.textContent=P[c.k]+(c.u?' '+c.u:'')}}
+for(const c of ALL){
+ const el=$('#c_'+c.k);
+ el.addEventListener(c.sel||c.chk?'change':'input',()=>{
+  P[c.k]=c.chk?el.checked:c.sel?el.value:+el.value;
+  if(c.k==='ev'&&P.ev+P.bio>100)P.bio=100-P.ev;
+  if(c.k==='bio'&&P.ev+P.bio>100)P.ev=100-P.bio;
+  preName='カスタム';syncCtls();
+  if(c.rb){rebuild();return}
+  S.P={...P};
+  if(['trucks','ev','bio'].includes(c.k))SIM.setTrucks(S);
+  if(c.k==='pop')for(const m of SIM.typ(S,'M'))m.pop=P.pop;
+  if(c.k==='workers')for(const f of SIM.typ(S,'F'))f.workers=P.workers;
+  updateDaily(true);
+ });
+}
+html($('#pre'),Object.entries(PRE).map(([k,v])=>`<button data-p="${k}">${v.label}</button>`).join(''));
+$('#pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=PRE[b.dataset.p];for(const k in v)if(k!=='label')P[k]=v[k];preName=v.label;syncCtls();rebuild()});
+
+/* colors */
+const probe=$('#probe'),COL={};
+function readCols(){for(const k of['bg','ink','mute','panel','line','seed','chem','comp','crop','alert','w','m','ac']){let s=probe.querySelector('.p_'+k);if(!s){s=document.createElement('span');s.className='p_'+k;s.style.color='var(--'+k+')';probe.appendChild(s)}COL[k]=getComputedStyle(s).color}COL.dark=/^rgb\((\d+)/.exec(COL.bg)&&+/^rgb\((\d+)/.exec(COL.bg)[1]<80;}
+readCols();
+const themeChange=()=>{readCols();renderLayer();drawCharts()};
+new MutationObserver(themeChange).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',themeChange);
+const cargoCol=k=>k==='mix'?COL.ink:k==='chem'?COL.chem:k==='comp'?COL.comp:k==='feed'?'#9a9a3c':k[0]==='s'?COL.seed:k[0]==='q'?PI[k.slice(2)].c:CI[k.slice(2)].c;
+
+/* key */
+html($('#key'),`<span><i style="background:var(--seed)"></i>種子</span><span><i style="background:var(--chem)"></i>化学肥料</span><span><i style="background:var(--comp)"></i>堆肥</span>${CROPS.map(c=>`<span><i style="background:${c.c}"></i>${c.n}</span>`).join('')}${PROD.map(p=>`<span><i style="background:${p.c}"></i>${p.n}</span>`).join('')}<span><i style="background:#9a9a3c"></i>飼料</span><span><i style="background:var(--ink)"></i>混載</span><span><i style="border:1.5px solid var(--mute)"></i>空車</span><span><i style="background:repeating-linear-gradient(90deg,var(--ink) 0 6px,transparent 6px 8px)"></i>鉄道</span><span><i style="background:repeating-linear-gradient(90deg,var(--alert) 0 5px,transparent 5px 8px)"></i>寸断</span><span><i style="border:2px solid var(--alert)"></i>燃料切れ</span><span><i style="background:repeating-linear-gradient(90deg,#3d8fd6 0 4px,transparent 4px 7px)"></i>雨の道路</span><span><i style="background:repeating-linear-gradient(90deg,#9bb3c7 0 4px,transparent 4px 7px)"></i>雪・凍結</span><span>■農場（枠と中の色＝作物、中の高さ＝生育、右上：●種子あり ○不足 ・未到達）　左上の<b style="color:#3d8fd6">●</b>＝灌漑あり　左下の<b style="color:#c8577f">●</b>＝家畜あり　⌂倉庫（<b style="color:var(--ac)">●</b>空調 <b style="color:var(--chem)">■</b>肥料工場 <b style="color:#d9a441">■</b>加工設備）　●市場</span>`);
+
+/* layers */
+const LAY={
+ temp:{n:'気温',u:'℃',f:(x,y)=>S.T.temp(x,y),st:[[0,'#2c5fa8'],[8,'#8fc1e3'],[14,'#f4f0c8'],[20,'#f2b25c'],[28,'#c4402f']]},
+ alt:{n:'標高',u:'m',f:(x,y)=>S.T.alt(x,y),st:[[0,'#8fbf73'],[600,'#d8cf8a'],[1500,'#b08a62'],[2500,'#8a7a70'],[3500,'#f4f4f4']]},
+ rain:{n:'降水量',u:'mm',f:(x,y)=>S.T.rain(x,y),st:[[300,'#e2cfa0'],[900,'#bfe0c8'],[1500,'#6fb3cf'],[2500,'#2a5fa0']]},
+ suit:{n:'作物の適性',u:'%',f:(x,y)=>SIM.suit({temp:S.T.temp(x,y),rain:S.T.rain(x,y),alt:S.T.alt(x,y)},CI[suitCrop],false)*100,st:[[0,'#cfc7b8'],[35,'#f1e3a0'],[70,'#9fd28a'],[100,'#1f7a35']]},
+ none:{n:'なし'}
+};
+let suitCrop='wheat';
+let layer='temp';
+html($('#lay'),$('#lay').innerHTML+Object.entries(LAY).map(([k,v])=>`<button data-l="${k}" class="${k===layer?'on':''}">${v.n}</button>`).join('')+`<select id="suitC" aria-label="適性を表示する作物" style="min-height:36px;border-radius:8px;border:1px solid var(--line);background:var(--bg);font-size:14px" hidden>${CROPS.map(c=>`<option value="${c.k}">${c.n}</option>`).join('')}</select>`);
+$('#lay').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;layer=b.dataset.l;$('#lay').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('#suitC').hidden=layer!=='suit';renderLayer()});
+$('#suitC').addEventListener('change',e=>{suitCrop=e.target.value;renderLayer()});
+const hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function ramp(st,v){if(v<=st[0][0])return hex(st[0][1]);for(let i=1;i<st.length;i++)if(v<=st[i][0]){const a=st[i-1],b=st[i],t=(v-a[0])/(b[0]-a[0]),A=hex(a[1]),B=hex(b[1]);return A.map((x,j)=>x+(B[j]-x)*t)}return hex(st[st.length-1][1])}
+const off=document.createElement('canvas');
+function renderLayer(){
+ const L=LAY[layer],lg=$('#lg');
+ if(!S||!W)return;
+ if(!L.f){off.width=1;off.height=1;off.getContext('2d').clearRect(0,0,1,1);lg.hidden=true;return}
+ const q=4,cw=Math.ceil(W/q),ch=Math.ceil(H/q);off.width=cw;off.height=ch;
+ const g=off.getContext('2d'),im=g.createImageData(cw,ch),a=COL.dark?110:150;let mn=1e9,mx=-1e9;
+ for(let py=0;py<ch;py++)for(let px=0;px<cw;px++){const x=(px*q+q/2-tf.ox)/tf.s,y=(py*q+q/2-tf.oy)/tf.s,v=L.f(x,y);if(v<mn)mn=v;if(v>mx)mx=v;const c=ramp(L.st,v),o=(py*cw+px)*4;im.data[o]=c[0];im.data[o+1]=c[1];im.data[o+2]=c[2];im.data[o+3]=a}
+ g.putImageData(im,0,0);
+ const lo=L.st[0][0],hi=L.st[L.st.length-1][0];
+ lg.hidden=false;
+ html(lg,`<b>${layer==='suit'?CI[suitCrop].n+'の適性（灌漑なし）':L.n}</b>（地図内 ${Math.round(mn)}〜${Math.round(mx)} ${L.u}）<i style="background:linear-gradient(90deg,${L.st.map(s=>s[1]+' '+((s[0]-lo)/(hi-lo)*100).toFixed(0)+'%').join(',')})"></i><div><span>${lo}</span><span>${hi} ${L.u}</span></div>`);
+}
+
+/* map */
+const cv=$('#map'),cx=cv.getContext('2d'),tip=$('#tip');
+let W=0,H=0,dpr=1,tf={s:1,ox:0,oy:0},sel=null,hover=null,mode='sel',roadA=null,drag=null,running=true,acc=0,mx=0,my=0;
+function fit(){
+ const r=cv.getBoundingClientRect();dpr=devicePixelRatio||1;W=r.width;H=r.height;cv.width=W*dpr;cv.height=H*dpr;
+ const xs=S.nodes.map(n=>n.x),ys=S.nodes.map(n=>n.y),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const pad=44,s=Math.min((W-2*pad)/Math.max(1,x1-x0),(H-2*pad-20)/Math.max(1,y1-y0));
+ tf={s,ox:(W-(x1-x0)*s)/2-x0*s,oy:(H-20-(y1-y0)*s)/2-y0*s};
+ renderLayer();
+}
+const mapRO=new ResizeObserver(()=>{if(S)fit()});mapRO.observe(cv);
+const sx=x=>x*tf.s+tf.ox,sy=y=>y*tf.s+tf.oy;
+function truckXY(t,frac){
+ if(t.state!=='move'){const n=S.nodes[t.at];return[sx(n.x),sy(n.y),0,0]}
+ const a=S.nodes[t.path[t.i]],b=S.nodes[t.path[t.i+1]],e=Math.hypot(a.x-b.x,a.y-b.y)*K.detour||1;
+ const p=Math.min(e,t.p+(t.stall?0:frac*S.P.speed))/e,x=a.x+(b.x-a.x)*p,y=a.y+(b.y-a.y)*p,dx=b.x-a.x,dy=b.y-a.y,L=Math.hypot(dx,dy)||1;
+ return[sx(x),sy(y),-dy/L,dx/L];
+}
+function draw(){
+ const c=cx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
+ if(LAY[layer].f){c.imageSmoothingEnabled=true;c.drawImage(off,0,0,off.width*4,off.height*4)}
+ c.lineCap='round';
+ for(const e of S.edges){
+  const a=S.nodes[e.a],b=S.nodes[e.b],x1=sx(a.x),y1=sy(a.y),x2=sx(b.x),y2=sy(b.y);
+  c.strokeStyle=e.type==='rail'?(COL.dark?'#d8dee4':'#2b3138'):COL.dark?'rgba(230,240,232,.45)':'rgba(30,45,36,.38)';c.lineWidth=(e.type==='rail'?3:2)+Math.min(8,Math.sqrt(e.flow)*.5);c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();
+  if(e.type==='rail'){c.strokeStyle=COL.bg;c.lineWidth=1.5;c.setLineDash([2,6]);c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.setLineDash([])}
+  if(e.closed>0){c.strokeStyle=COL.alert;c.lineWidth=3;c.setLineDash([6,5]);c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.setLineDash([]);const mx2=(x1+x2)/2,my2=(y1+y2)/2;c.lineWidth=3;c.beginPath();c.moveTo(mx2-6,my2-6);c.lineTo(mx2+6,my2+6);c.moveTo(mx2+6,my2-6);c.lineTo(mx2-6,my2+6);c.stroke();continue}
+  if(e.wx){c.setLineDash([5,4]);c.lineWidth=2.5;c.strokeStyle=e.wx===1?'#3d8fd6':'#9bb3c7';c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.setLineDash([])}
+ }
+ c.font='12px "Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif';c.fillStyle=COL.ink;
+ if(hover){for(const e of S.edges)if(e.a===hover.id||e.b===hover.id){const a=S.nodes[e.a],b=S.nodes[e.b],dir=e.a===hover.id?0:1;c.fillText(Math.round(e.len)+'km・'+Math.round(SIM.edgeSpeed(S,e,dir))+'km/h',(sx(a.x)+sx(b.x))/2+4,(sy(a.y)+sy(b.y))/2-4)}}
+ if(mode==='road'&&roadA!==null){const a=S.nodes[roadA];c.setLineDash([6,6]);c.strokeStyle=COL.ink;c.lineWidth=2;c.beginPath();c.moveTo(sx(a.x),sy(a.y));c.lineTo(mx,my);c.stroke();c.setLineDash([])}
+ const frac=running?Math.min(1,acc):0;
+ for(const t of S.trucks){
+  if(t.state!=='move')continue;
+  const[x,y,nx,ny]=truckXY(t,frac),o=((t.id%3)-1)*6;
+  c.save();c.translate(x+nx*o,y+ny*o);c.rotate(Math.atan2(ny,nx)-Math.PI/2);
+  if(t.cg){c.fillStyle=cargoCol(t.cg);c.fillRect(-6,-4,12,8)}else{c.strokeStyle=COL.mute;c.lineWidth=1.5;c.strokeRect(-5,-3.5,10,7)}
+  if(t.stall){c.strokeStyle=COL.alert;c.lineWidth=2;c.strokeRect(-7,-5,14,10)}
+  c.restore();
+ }
+ c.textAlign='center';
+ for(const n of S.nodes){
+  const x=sx(n.x),y=sy(n.y);
+  if(n===sel||n.id===roadA){c.strokeStyle=COL.ink;c.lineWidth=2.5;c.beginPath();c.arc(x,y,22,0,6.283);c.stroke()}
+  if(n.type==='F'){
+   const ck=n.cur||n.plan,col=ck?CI[ck].c:COL.mute;
+   c.fillStyle=COL.bg;c.fillRect(x-12,y-12,24,24);
+   if(n.stage==='grow'){const g=Math.min(1,n.gdd/CI[n.cur].gdd);c.fillStyle=col;c.fillRect(x-12,y+12-24*g,24,24*g)}
+   c.strokeStyle=col;c.lineWidth=3;c.strokeRect(x-12,y-12,24,24);
+   if(n.irr){c.fillStyle='#3d8fd6';c.beginPath();c.arc(x-12,y-12,4.5,0,6.283);c.fill()}
+   if(n.herd){c.fillStyle='#c8577f';c.beginPath();c.arc(x-12,y+12,5,0,6.283);c.fill()}
+   if(n.exited){c.fillStyle=COL.mute;c.fillRect(x-12,y-12,24,24)}
+   if(!n.allowed.length||n.exited){c.strokeStyle=COL.mute;c.lineWidth=2;c.beginPath();c.moveTo(x-9,y-9);c.lineTo(x+9,y+9);c.stroke()}
+   const ok=n.stage==='grow'||(n.plan&&n.st['s:'+n.plan]>=n.planA*CI[n.plan].seed*.98);
+   c.beginPath();c.arc(x+12,y-12,5,0,6.283);
+   if(ok){c.fillStyle=COL.seed;c.fill()}else if(n.first!==null){c.fillStyle=COL.bg;c.fill();c.strokeStyle=COL.seed;c.lineWidth=2;c.stroke()}else{c.fillStyle=COL.mute;c.beginPath();c.arc(x+12,y-12,2.5,0,6.283);c.fill()}
+   c.font='700 12px "Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif';c.fillStyle=COL.ink;c.fillText(n.tag,x,y+28);
+   if(ck){c.font='11px "Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif';c.fillText(CI[ck].n,x,y+41)}
+  }else if(n.type==='W'){
+   c.fillStyle=COL.w;c.beginPath();c.moveTo(x,y-14);c.lineTo(x+13,y-4);c.lineTo(x+13,y+11);c.lineTo(x-13,y+11);c.lineTo(x-13,y-4);c.closePath();c.fill();
+   if(n.ac){c.fillStyle=COL.ac;c.beginPath();c.arc(x+13,y-12,5,0,6.283);c.fill()}
+   if(n.plant){c.fillStyle=COL.chem;c.fillRect(x-18,y-17,9,9)}
+   if(n.proc){c.fillStyle='#d9a441';c.fillRect(x-18,y+6,9,9)}
+   c.font='700 12px "Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif';c.fillStyle=COL.ink;c.fillText(n.tag,x,y+28);
+  }else{
+   c.fillStyle=COL.m;c.beginPath();c.arc(x,y,12,0,6.283);c.fill();
+   if(n.fill<.6){c.strokeStyle=COL.alert;c.lineWidth=3;c.beginPath();c.arc(x,y,16,0,6.283);c.stroke()}
+   c.font='700 12px "Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif';c.fillStyle=COL.ink;c.fillText(n.tag,x,y+28);
+  }
+ }
+ c.textAlign='start';c.font='700 12px "Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif';c.fillStyle=COL.ink;c.fillText('北 ↑',12,20);
+}
+function hit(x,y){let b=null,bd=22;for(const n of S.nodes){const d=Math.hypot(sx(n.x)-x,sy(n.y)-y);if(d<bd){bd=d;b=n}}return b}
+const clim=n=>`年平均 ${n.temp.toFixed(1)}℃・降水 ${Math.round(n.rain)} mm・標高 ${Math.round(n.alt)} m`;
+cv.addEventListener('pointermove',e=>{
+ const r=cv.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top;
+ if(drag){drag.n.x=(mx-tf.ox)/tf.s;drag.n.y=(my-tf.oy)/tf.s;drag.moved=true;SIM.climate(S,drag.n);SIM.paths(S);return}
+ hover=hit(mx,my);cv.style.cursor=mode==='add'?'copy':hover?(mode==='sel'?'grab':'crosshair'):'default';
+ if(hover)say(hover.name+'：'+clim(hover));
+ else if(LAY[layer].f){const x=(mx-tf.ox)/tf.s,y=(my-tf.oy)/tf.s;say('この地点：気温 '+S.T.temp(x,y).toFixed(1)+'℃・降水 '+Math.round(S.T.rain(x,y))+' mm・標高 '+Math.round(S.T.alt(x,y))+' m')}
+});
+cv.addEventListener('pointerdown',e=>{
+ const r=cv.getBoundingClientRect(),n=hit(e.clientX-r.left,e.clientY-r.top);
+ if(mode==='add'){
+  if(n){say('既存の地点の上には置けません。空いている場所をクリックしてください');return}
+  const x=(e.clientX-r.left-tf.ox)/tf.s,y=(e.clientY-r.top-tf.oy)/tf.s;
+  sel=SIM.addNode(S,$('#addT').value,x,y);renderDetail();updateDaily(true);
+  say(sel.name+'を追加し、近くの2地点と道路でつなぎました');return;
+ }
+ if(mode==='road'){
+  if(!n){roadA=null;return}
+  if(roadA===null){roadA=n.id;say(n.name+'を選びました。つなぐ相手をクリック')}
+  else if(roadA!==n.id){say(SIM.toggleEdge(S,roadA,n.id,$('#roadT').value));roadA=null}
+  else roadA=null;
+  return;
+ }
+ if(n){sel=n;drag={n,moved:false};cv.setPointerCapture(e.pointerId);renderDetail()}
+});
+cv.addEventListener('pointerup',()=>{if(drag&&drag.moved){fit();renderDetail();say(drag.n.name+'を移動しました（気候と道路距離を更新）')}drag=null});
+cv.addEventListener('pointerleave',()=>{hover=null});
+function say(s){tip.textContent=s}
+function setMode(m,msg){mode=m;roadA=null;for(const[id,k]of[['mSel','sel'],['mRoad','road'],['mAdd','add']])$('#'+id).classList.toggle('on',k===m);$('#addT').hidden=m!=='add';$('#roadT').hidden=m!=='road';say(msg)}
+$('#mSel').addEventListener('click',()=>setMode('sel','地点をクリックで詳細、ドラッグで移動（気候も変わります）'));
+$('#mRoad').addEventListener('click',()=>setMode('road','種類（道路／鉄道）を選び、2つの地点を順にクリックすると追加／削除します'));
+$('#mAdd').addEventListener('click',()=>setMode('add','追加する施設を選び、地図の空いている場所をクリックしてください（背景の気候も参考に）'));
+
+/* run controls */
+const playB=$('#play');
+playB.addEventListener('click',()=>{running=!running;playB.textContent=running?'一時停止':'再生';playB.classList.toggle('on',running)});
+$('#step').addEventListener('click',()=>{const d=S.day;let g=0;while(S.day===d&&g++<48)SIM.tick(S);updateDaily(true)});
+$('#reset').addEventListener('click',rebuild);
+let speed=3;$('#spd').addEventListener('change',e=>speed=+e.target.value);
+
+/* formatting */
+const MD=[31,28,31,30,31,30,31,31,30,31,30,31];
+function md(d){let m=0;while(m<11&&d>=MD[m]){d-=MD[m];m++}return[m+1,Math.floor(d)+1]}
+const xun=d=>{const[m,dd]=md(d);return m+'月'+(dd<=10?'上旬':dd<=20?'中旬':'下旬')};
+const pc=v=>v==null||!isFinite(v)?'—':Math.round(v*100)+'%';
+const yrs=v=>!isFinite(v)?'∞':v>=999?'999年+':v<.05?'枯渇':v.toFixed(v<10?1:0)+'年';
+const mbar=(v,col,max=1)=>`<div class="mb"><i><b style="width:${Math.min(100,v/max*100).toFixed(1)}%;background:${col}"></b></i><span>${pc(v)}</span></div>`;
+const last=()=>S.hist[S.hist.length-1];
+const RN={oil:['石油','PJ',1e6,'ディーゼル（トラック・農機）'],gas:['天然ガス','PJ',1e6,'窒素肥料・リン/カリ加工・系統電力'],phos:['リン鉱石','kt',1e3,'化学肥料（P）'],pot:['カリ鉱石','kt',1e3,'化学肥料（K）'],gw:['地下水','百万m³',1e6,'灌漑（川で足りない分）。涵養で回復']};
+
+function kpis(){
+ const h=last(),F=SIM.typ(S,'F'),able=F.filter(f=>f.allowed.length);
+ const cov=able.filter(f=>f.stage==='grow'||(f.plan&&f.st['s:'+f.plan]>=f.planA*CI[f.plan].seed*.98)).length;
+ let mk='—';if(h){const k=Object.keys(h.yrs).reduce((a,b)=>h.yrs[a]<=h.yrs[b]?a:b);mk=RN[k][0]}
+ const [mo,da]=md(SIM.doy(S)),yr=Math.floor((S.day+60)/365)+1;
+ const items=[['big',h?h.idx.toFixed(0):'—','持続可能性指数'],['',yr+'年目 '+mo+'/'+da,'今年の気象：'+S.wx.label],['',cov+'/'+able.length,'種子を確保した農場'],['',h?pc(h.nutAvg):'—','栄養の供給率（平均）'],['',h?pc(h.persAvg):'—','栄養の持続率（平均）'],['',h?pc(h.ren):'—','再エネ比率'],['',h?yrs(h.minY):'—','資源の最短持続（'+mk+'）'],['',Math.round(S.tot.co2).toLocaleString()+' t','温室効果ガス累計（CO2換算）']];
+ html($('#kpi'),items.map(i=>`<div class="${i[0]}"><b>${i[1]}</b><span>${esc(i[2])}</span></div>`).join(''));
+}
+function nutTables(){
+ const h=last();if(!h)return;
+ const F=SIM.typ(S,'F');
+ html($('#tNut tbody'),NUT.map((n,j)=>`<tr><td>${n[0]}</td><td>${n[2]} ${n[1]}</td><td>${(h.nutS[j]*n[2]).toFixed(n[2]>=100?0:1)} ${n[1]}</td><td>${mbar(h.nutS[j],COL.crop,1.5)}</td><td>${mbar(h.nutP[j],COL.seed,1.5)}</td></tr>`).join(''));
+ html($('#tCrop tbody'),CROPS.map((c,i)=>{
+  const able=F.filter(f=>f.allowed.includes(c.k)).length,hold=F.filter(f=>f.cur===c.k||f.st['s:'+c.k]>c.seed).length;
+  const ha=F.reduce((s,f)=>s+(f.cur===c.k?f.pa:0),0),stk=S.nodes.reduce((s,n)=>s+n.st['c:'+c.k],0);
+  return`<tr><td><span class="sw" style="background:${c.c}"></span>${c.n}</td><td>${SIM.totDem(S,i).toFixed(1)}</td><td>${able?able+'／'+hold:'<span class="ng">栽培地なし</span>'}</td><td>${Math.round(ha)}</td><td>${Math.round(stk)}</td></tr>`}).join(''));
+ html($('#tFood tbody'),FOODS.map((f,j)=>`<tr><td><span class="sw" style="background:${f.c}"></span>${f.n}</td><td>${f.crop?'そのまま':f.prod.src?CI[f.prod.src].n+'（歩留まり'+Math.round(f.prod.yld*100)+'%）':'家畜（飼料）'}</td><td>${SIM.foodDem(S,f).toFixed(2)}</td><td>${mbar(h.sup[j],f.c,1.5)}</td><td>${mbar(h.pers[j],COL.seed,1.5)}</td></tr>`).join(''));
+ const herds=F.filter(f=>f.herd),LU=herds.reduce((s,f)=>s+f.herd,0),wa=S.win.slice(-30),man=wa.reduce((s,w)=>s+w.manure,0)/Math.max(1,wa.length);
+ $('#feedLine').textContent=`畜産：${herds.length}農場・計${LU}家畜単位、飼料の充足率 ${pc(h.feedR)}、ふん尿由来の堆肥 ${man.toFixed(1)} t/日、メタン ${h.ch4.toFixed(2)} t-CO2換算/日。加工設備のある倉庫：${SIM.typ(S,'W').filter(w=>w.proc).map(w=>w.name).join('・')||'なし'}`;
+}
+function resPanel(){
+ const h=last(),w=S.win;if(!h)return;
+ const days=w.length||1;
+ const use={oil:w.reduce((s,x)=>s+x.fuel.oil,0),gas:w.reduce((s,x)=>s+x.fuel.gas,0),phos:w.reduce((s,x)=>s+x.mat.phos,0),pot:w.reduce((s,x)=>s+x.mat.pot,0),gw:w.reduce((s,x)=>s+x.wGw-x.wRech,0)};
+ html($('#tRes tbody'),Object.entries(RN).map(([k,r])=>`<tr><td>${r[0]}</td><td>${mbar(h.left[k],k==='oil'?COL.ink:k==='gas'?COL.m:k==='phos'?COL.seed:k==='gw'?'#3d8fd6':COL.chem)}<span class="note">${(S.res[k]/r[2]).toFixed(2)} ${r[1]}</span></td><td>${k==='gw'&&use[k]<=0?'涵養が上回る':(use[k]/days*365/r[2]*(r[1]==='PJ'?1000:1)).toFixed(r[1]==='PJ'?1:2)+' '+(r[1]==='PJ'?'TJ':r[1])}</td><td><b class="${h.yrs[k]<20?'ng':h.yrs[k]<60?'':'ok'}">${yrs(h.yrs[k])}</b></td><td>${r[3]}</td></tr>`).join(''));
+ const prod=w.slice(-30).reduce((s,x)=>s+x.fert,0)/Math.min(30,days),g=S.P.green/100,nG=S.P.nTech==='bat'?K.nGasBAT:K.nGasAvg,ept=.2*(nG*(1-g)+K.nGreen*g)+K.pGJ+K.kGJ+K.granGJ;
+ $('#fertLine').textContent=`化学肥料の生産：${prod.toFixed(1)} t/日（目標 ${S.P.chemProd} t/日）・1 tあたり ${ept.toFixed(1)} GJ（うち電力 ${(.2*K.nGreen*g+K.granGJ).toFixed(1)} GJ）・リン鉱石 ${K.pRock} t・カリ鉱石 ${K.kOre} t・製造エネルギーの再エネ比率 ${pc(S.fertRen)}`;
+ const SRC=[['soil','土壌',COL.crop],['fix','窒素固定・残渣',COL.ac],['comp','堆肥',COL.comp],['green','化学（グリーン窒素）',COL.seed],['gasN','化学（天然ガス窒素）',COL.m],['mined','化学（鉱石由来P・K）',COL.chem]];
+ const tot=SRC.map(([k])=>[0,1,2].map(j=>w.reduce((s,x)=>s+x.nut[k][j],0)));
+ html($('#nsrc'),['窒素 N','リン P','カリ K'].map((nm,j)=>{const T=tot.reduce((s,a)=>s+a[j],0)||1;return`<span>${nm}</span><div class="s">${SRC.map(([k,l,c],i)=>`<i title="${l} ${pc(tot[i][j]/T)}" style="width:${(tot[i][j]/T*100).toFixed(1)}%;background:${c}"></i>`).join('')}</div>`}).join(''));
+ html($('#nleg'),SRC.map(([k,l,c])=>`<span><span class="sw" style="background:${c}"></span>${l}</span>`).join(''));
+ const w30=w.slice(-30),sm=f=>w30.reduce((s,x)=>s+f(x),0);
+ const rows=[['hd','投入エネルギー'],['輸送',sm(x=>x.E.truck),COL.chem],['農作業・灌漑',sm(x=>x.E.ops),COL.comp],['肥料製造',sm(x=>x.E.fert),COL.w],['保管の空調',sm(x=>x.E.store),COL.ac],['加工（製粉・精米・搾油・飼料）',sm(x=>x.E.proc),'#d9a441'],['畜舎',sm(x=>x.E.live),'#c8577f'],['堆肥化・燃料製造',sm(x=>x.E.comp+x.E.bio),COL.mute],
+  ['hd','供給源'],['太陽光・風力',sm(x=>x.src.sw),COL.seed],['バイオ燃料',sm(x=>x.src.bio),COL.crop],['系統電力（ガス火力）',sm(x=>x.src.grid),COL.m],['天然ガス（直接）',sm(x=>x.src.gas),COL.m],['ディーゼル（石油）',sm(x=>x.src.diesel),COL.ink],
+  ['hd','産出'],['食料（消費分）',sm(x=>x.cons.reduce((s,v,i)=>s+v*FOODS[i].nut[0]*1e4*K.kcalGJ,0)),COL.crop],['再エネ発電量',sm(x=>x.gen),COL.seed],['うち余剰で廃棄',sm(x=>x.cut),COL.alert]];
+ const mx3=Math.max(1,...rows.filter(r=>r[0]!=='hd').map(r=>r[1]));
+ html($('#ebal'),rows.map(r=>r[0]==='hd'?`<div class="hd">${r[1]}</div>`:`<span>${r[0]}</span><div class="t"><i style="width:${(r[1]/mx3*100).toFixed(1)}%;background:${r[2]}"></i></div><span>${Math.round(r[1]).toLocaleString()} GJ</span>`).join(''));
+}
+
+/* charts */
+const CH=[
+ {id:'seed',t:'種子が行き渡った農場',p:'実線＝確保率、破線＝到達率',s:[['cov','seed'],['reach','seed',1]],max:1,f:pc},
+ {id:'nut',t:'栄養の供給率と持続率',p:'6栄養素の平均。実線＝供給率、破線＝持続率',s:[['nutAvg','crop'],['persAvg','crop',1]],max:1,f:pc},
+ {id:'crop',t:'食品別の供給率',p:FOODS.map(c=>`<span style="color:${c.c}">━</span>${c.n}`).join(' '),s:FOODS.map((c,i)=>[h=>h.sup[i],c.c]),max:1.5,f:pc},
+ {id:'res',t:'資源の残量',p:'<span style="color:var(--ink)">━</span>石油 <span style="color:var(--m)">━</span>天然ガス <span style="color:var(--seed)">━</span>リン鉱石 <span style="color:var(--chem)">━</span>カリ鉱石',s:[[h=>h.left.oil,'ink'],[h=>h.left.gas,'m'],[h=>h.left.phos,'seed'],[h=>h.left.pot,'chem']],max:1,f:pc},
+ {id:'water',t:'灌漑と地下水',p:'<span style="color:#3d8fd6">━</span>灌漑の充足率（120日） <span style="color:var(--ink)">━</span>地下水の残量',s:[['irrR','#3d8fd6'],[h=>h.left.gw,'ink']],max:1,f:pc},
+ {id:'price',t:'食料価格指数',p:'平常の価格＝1.00',s:[['priceIdx','alert']],min:.5,max:3,ref:1,f:v=>v.toFixed(2)},
+ {id:'prof',t:'黒字の農場の割合',p:'直近1年の利益がプラスの農場',s:[['profS','crop']],max:1,f:pc},
+ {id:'npk',t:'土壌の養分プール',p:'<span style="color:var(--crop)">━</span>N <span style="color:var(--seed)">━</span>P <span style="color:var(--chem)">━</span>K（kg/ha、栽培できる農場の平均）',s:[['poolN','crop'],['poolP','seed'],['poolK','chem']],f:v=>v.toFixed(0)},
+ {id:'leach',t:'窒素の溶脱',p:'kg/日（120日平均）',s:[['leach','m']],f:v=>v.toFixed(0)},
+ {id:'soil',t:'平均土壌肥沃度',p:'土壌炭素÷55。1.0＝標準的な状態',s:[['soil','comp']],min:.2,max:1.2,f:v=>v.toFixed(2)},
+ {id:'ren',t:'再エネ比率',p:'投入エネルギーのうち太陽光・風力・バイオ燃料',s:[['ren','seed']],max:1,f:pc},
+ {id:'eroi',t:'エネルギー収支比 EROI',p:'食料エネルギー÷投入エネルギー（120日）',s:[['eroi','crop']],f:v=>v.toFixed(2)},
+ {id:'wx',t:'その年の気温偏差',p:'0＝平年。干ばつの年は降水が5〜6割に',s:[['anom','m']],min:-4,max:4,ref:0,f:v=>(v>=0?'+':'')+v.toFixed(1)+'℃'},
+ {id:'spd',t:'平均走行速度',p:'勾配と天気を反映（km/h、120日平均）',s:[['spd','w']],f:v=>v.toFixed(1)},
+ {id:'co2',t:'CO2排出',p:'1日あたり（t）、7日移動平均',s:[['co2','alert']],f:v=>v.toFixed(1),avg:7},
+];
+html($('#charts'),CH.map(c=>`<div class="ch"><h3>${c.t}<b id="v_${c.id}">—</b></h3><p>${c.p}</p><canvas id="g_${c.id}"></canvas></div>`).join(''));
+const chRO=new ResizeObserver(()=>drawCharts());CH.forEach(c=>chRO.observe($('#g_'+c.id)));
+const cl01=v=>v<0?0:v>1?1:v;
+function drawCharts(){
+ if(!S)return;
+ const Hs=S.hist;
+ for(const c of CH){
+  const el=$('#g_'+c.id),w=el.clientWidth,h=el.clientHeight;if(!w)continue;
+  el.width=w*dpr;el.height=h*dpr;const g=el.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  const ser=c.s.map(([k])=>{const a=Hs.map(r=>typeof k==='function'?k(r):r[k]);if(!c.avg)return a;return a.map((_,i)=>{let s=0,n=0;for(let j=Math.max(0,i-c.avg+1);j<=i;j++){s+=a[j];n++}return s/n})});
+  const mn=c.min??0,mx2=c.max??Math.max(1e-6,...ser.flat().filter(isFinite))*1.1;
+  const L=4,R=4,T=6,B=16,iw=w-L-R,ih=h-T-B,n=Math.max(2,Hs.length);
+  g.strokeStyle=COL.line;g.lineWidth=1;g.beginPath();g.moveTo(L,T+ih+.5);g.lineTo(L+iw,T+ih+.5);g.stroke();
+  const ref=c.ref??(c.id==='soil'?1:c.max>1?1:null);
+  if(ref!=null){const yy=T+ih-(ref-mn)/(mx2-mn)*ih;g.setLineDash([3,4]);g.beginPath();g.moveTo(L,yy);g.lineTo(L+iw,yy);g.stroke();g.setLineDash([])}
+  g.fillStyle=COL.mute;g.font='11px "Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif';g.fillText('0日',L,h-3);const lt=Hs.length+'日';g.fillText(lt,L+iw-g.measureText(lt).width,h-3);
+  ser.forEach((a,si)=>{
+   const[,col,dash]=c.s[si];g.strokeStyle=col[0]==='#'?col:COL[col];g.lineWidth=2;g.setLineDash(dash?[5,4]:[]);g.beginPath();
+   const stp=Math.max(1,Math.floor(a.length/iw));
+   for(let i=0;i<a.length;i+=stp){const x=L+i/(n-1)*iw,y=T+ih-cl01((a[i]-mn)/(mx2-mn))*ih;i?g.lineTo(x,y):g.moveTo(x,y)}
+   if(a.length){const i=a.length-1;g.lineTo(L+i/(n-1)*iw,T+ih-cl01((a[i]-mn)/(mx2-mn))*ih)}
+   g.stroke();g.setLineDash([]);
+  });
+  const lv=ser[0][ser[0].length-1];$('#v_'+c.id).textContent=lv==null||c.id==='crop'||c.id==='res'?'':c.f(lv);
+ }
+}
+
+/* detail */
+const NAMEK=k=>k==='chem'?'化学肥料':k==='comp'?'堆肥':k==='feed'?'飼料':k[0]==='q'?PI[k.slice(2)].n:(k[0]==='s'?'種子・':'作物・')+CI[k.slice(2)].n;
+function why(n,c,i){
+ if(n.alt>c.alt)return'標高が高すぎる';
+ if(!isFinite(n.estD[i]))return'生育期間が足りない（積算温度不足）';
+ if(n.temp<=c.t[0])return'低温';
+ if(n.temp>=c.t[2])return'高温';
+ if(n.rain<c.p[0]&&!n.irr)return'雨が少ない（灌漑で可）';
+ if(n.rain>c.p[1])return'雨が多すぎる';
+ return'適性が低い';
+}
+function renderDetail(){
+ const el=$('#detail');if(!sel)return;
+ const n=sel,TY={F:'農場',W:'倉庫',M:'市場'};
+ let s=`<h2>地点の詳細</h2><h3 style="margin-top:12px">${esc(n.name)}<span class="note" style="font-weight:400"> ${TY[n.type]}${n.type==='F'?'・'+n.area+' ha':''}</span></h3><p style="margin:4px 0">${clim(n)}</p>`;
+ if(n.type==='F'){
+  s+=`<div class="dctl"><label>作付け <select id="dMode"><option value="auto">自動で選ぶ</option>${CROPS.map((c,i)=>`<option value="${c.k}" ${n.allowed.includes(c.k)?'':'disabled'}>${c.n}${n.allowed.includes(c.k)?'':'（不可）'}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" id="dIrr" ${n.irr?'checked':''}>灌漑設備</label><label>働き手 <select id="dWork">${[2,4,6,8,10,15,20,30].concat(n.workers).filter((v,i,a)=>a.indexOf(v)===i).sort((a,b)=>a-b).map(v=>`<option value="${v}" ${v===n.workers?'selected':''}>${v}</option>`).join('')}</select> 人</label><label>家畜 <select id="dHerd">${[0,50,100,150,200,300,500].concat(n.herd).filter((v,i,a)=>a.indexOf(v)===i).sort((a,b)=>a-b).map(v=>`<option value="${v}" ${v===n.herd?'selected':''}>${v}</option>`).join('')}</select> 家畜単位</label></div>
+  <table class="stack"><thead><tr><th>作物</th><th>適性</th><th>判定</th></tr></thead><tbody>${CROPS.map((c,i)=>`<tr><td><span class="sw" style="background:${c.c}"></span>${c.n}</td><td>${mbar(n.suit[i],c.c)}</td><td>${n.allowed.includes(c.k)?'<span class="ok">栽培できる</span>'+(n.irr&&n.suitDry[i]<S.P.minSuit/100?'（灌漑が必要）':''):'<span class="ng">不可</span>：'+why(n,c,i)}</td></tr>`).join('')}</tbody></table>`;
+ }else if(n.type==='W'){
+  s+=`<div class="dctl"><label class="chk"><input type="checkbox" id="dAc" ${n.ac?'checked':''}>空調設備</label><label class="chk"><input type="checkbox" id="dPlant" ${n.plant?'checked':''}>肥料工場</label><label class="chk"><input type="checkbox" id="dProc" ${n.proc?'checked':''}>加工設備</label><label>容量 <select id="dCap">${[300,600,1000,1500,2500,4000].map(v=>`<option ${v===n.cap?'selected':''}>${v}</option>`).join('')}</select> t</label></div>
+  <table class="stack"><thead><tr><th>作物</th><th>保管適温</th><th>判定</th></tr></thead><tbody>${STORE.map(c=>{const f=SIM.fits(n,c);return`<tr><td><span class="sw" style="background:${cargoCol(c.key)}"></span>${c.n}</td><td>${c.st[0]}〜${c.st[1]} ℃</td><td>${f?'<span class="ok">そのまま保管できる</span>':n.ac?'<span class="mid">空調で保管（電力を使う）</span>':'<span class="ng">保管できない</span>'}</td></tr>`}).join('')}</tbody></table>`;
+ }else{
+  s+=`<div class="dctl"><label>人口 <select id="dPop">${[1,2,4,6,8,10,15,20].map(v=>`<option ${v===n.pop?'selected':''}>${v}</option>`).join('')}</select> 千人</label></div>`;
+ }
+ s+='<div id="dyn"></div>';
+ html(el,s);
+ const on=(id,ev,f)=>{const x=$('#'+id);if(x)x.addEventListener(ev,f)};
+ if(n.type==='F'){$('#dMode').value=n.mode;on('dMode','change',e=>{n.mode=e.target.value;if(n.stage==='idle'){n.plan=null;SIM.planCrop(S,n)}dyn()});on('dIrr','change',e=>{n.irr=e.target.checked;SIM.climate(S,n);renderDetail()})}
+ on('dAc','change',e=>{n.ac=e.target.checked;renderDetail()});
+ on('dProc','change',e=>{n.proc=e.target.checked;renderDetail()});
+ on('dHerd','change',e=>{n.herd=+e.target.value;dyn()});
+ on('dWork','change',e=>{n.workers=+e.target.value;dyn()});
+ on('dPlant','change',e=>{n.plant=e.target.checked;renderDetail()});
+ on('dCap','change',e=>{n.cap=+e.target.value;dyn()});
+ on('dPop','change',e=>{n.pop=+e.target.value;dyn()});
+ dyn();
+}
+function dyn(){
+ const el=$('#dyn');if(!el||!sel)return;const n=sel;let s='';
+ if(n.type==='F'){
+  const tw=n.plan?SIM.toWin(CI[n.plan],SIM.doy(S)):0;
+  const st=n.stage==='grow'?`${CI[n.cur].n}を生育中（${Math.round(n.pa)} ha・${n.days}日目・積算温度 ${Math.round(n.gdd)}/${CI[n.cur].gdd}℃日${n.frost?`・<span class="ng">霜害${n.frost}回</span>`:''}）`:n.plan?`${CI[n.plan].n} ${n.planA} haの作付け準備中（${tw?'播種期まであと'+tw+'日':'播種期中'}）`:n.allowed.length?'作物を検討中（種子の手に入る作物を待っています）':'休耕（栽培できる作物なし）';
+  const fr=SIM.fertReq(S,n);
+  s+=`<p style="margin:10px 0 6px">${st}<br>土壌肥沃度 <b>${n.soil.toFixed(2)}</b>（土壌炭素 ${n.soc.toFixed(1)} t/ha・N ${n.N.toFixed(0)}・P ${n.Pp.toFixed(0)}・K ${n.Kp.toFixed(0)} kg/ha）${n.lastY!=null?`・直近収量 ${n.lastY.toFixed(1)} t/ha`:''}${n.lastSus!=null?`・直近の持続可能投入率 ${pc(n.lastSus)}`:''}${n.lastF?`<br>直近の収量要因：気温 ${pc(n.lastF.t)}・霜 ${pc(n.lastF.fr)}・積算温度 ${pc(n.lastF.g)}・水 ${pc(n.lastF.w)}`:''}<br>今日の気温 ${SIM.tDay(S,n).toFixed(1)}℃${n.wIn!=null?`<br>水：川の流入 ${(n.wIn/1000).toFixed(1)} 千m³/日・取水 ${((n.wTake||0)/1000).toFixed(1)}・地下水 ${((n.wGwT||0)/1000).toFixed(1)} 千m³/日${n.stage==='grow'&&n.wNeedC>0?`・今作の灌漑充足 ${pc(n.wGotC/n.wNeedC)}`:''}`:''}${n.herd?`<br>家畜 ${n.herd} 単位：飼料 ${(n.herd*K.feedKg/1000).toFixed(2)} t/日を消費、畜産物 最大${(n.herd*K.animKg/1000).toFixed(2)} t/日・ふん尿堆肥 ${(n.herd*K.manure/1000).toFixed(1)} t/日`:''}${n.plan?`<br>必要量：種子 ${(n.planA*CI[n.plan].seed).toFixed(2)} t・化学肥料 ${fr.chem.toFixed(1)} t・堆肥 ${fr.comp.toFixed(1)} t`:''}<br>収支：直近1年の利益 ${Math.round((n.prof12||0)/1e4).toLocaleString()}万円${n.exited?'（<b class="ng">離農</b>）':n.loss?`（赤字${n.loss}年）`:''}・今年の売上 ${Math.round((n.revY||0)/1e4).toLocaleString()}万円・費用 ${Math.round((n.costY||0)/1e4).toLocaleString()}万円${n.plan?`・労働で作付けできる上限 ${Math.round(SIM.laborCap(S,n,CI[n.plan]))} ha`:''}<br>種子の初到着：${n.first===null?'<b class="ng">まだ</b>':n.first+'日目'}</p>`;
+ }else if(n.type==='W'){
+  const used=CROPS.reduce((a,c)=>a+n.st['c:'+c.k]+n.st['s:'+c.k],0);
+  s+=`<p style="margin:10px 0 6px">今日の外気温 ${n.amb.toFixed(1)}℃・作物と種子の在庫 ${Math.round(used)} / ${n.cap} t</p>`;
+ }else{
+  s+=`<table style="margin-top:10px"><thead><tr><th>作物</th><th>需要 t/日</th><th>在庫 t</th></tr></thead><tbody>${CROPS.map(c=>`<tr><td><span class="sw" style="background:${c.c}"></span>${c.n}</td><td>${(n.pop*c.diet).toFixed(2)}</td><td>${n.st['c:'+c.k].toFixed(1)}</td></tr>`).join('')}</tbody></table><p class="note">昨日の充足率 ${pc(n.fill)}。食品残渣と汚泥から堆肥を作って出荷します。</p>`;
+ }
+ const ks=Object.keys(n.st).filter(k=>n.st[k]>.005||n.res[k]>.005||n.inb[k]>.005);
+ s+=ks.length?`<table class="stack"><thead><tr><th>品目</th><th>在庫 t</th><th>出荷予定 t</th><th>入荷予定 t</th></tr></thead><tbody>${ks.map(k=>`<tr><td><span class="sw" style="background:${cargoCol(k)}"></span>${NAMEK(k)}</td><td>${n.st[k].toFixed(2)}</td><td>${n.res[k].toFixed(2)}</td><td>${n.inb[k].toFixed(2)}</td></tr>`).join('')}</tbody></table>`:'<p class="note">在庫なし</p>';
+ const nb=S.edges.filter(e=>e.a===n.id||e.b===n.id).map(e=>{const d=e.a===n.id?0:1;return`<tr><td>${esc(S.nodes[d?e.a:e.b].name)}</td><td>${Math.round(e.len)} km</td><td>↑${Math.round(e.up[d])} ↓${Math.round(e.up[1-d])} m</td><td>${Math.round(SIM.edgeSpeed(S,e,d))}／${Math.round(SIM.edgeSpeed(S,e,1-d))} km/h</td><td>${e.type==='rail'?'鉄道':'道路'}・${e.closed>0?'<span class="ng">寸断（あと'+e.closed+'日）</span>':SIM.WX[e.wx][0]}</td></tr>`}).join('');
+ s+=`<h3 style="font-size:16px;margin-top:14px">つながる道路</h3><table class="stack"><thead><tr><th>行き先</th><th>距離</th><th>上り・下り</th><th>速度 行き／帰り</th><th>種類・状態</th></tr></thead><tbody>${nb}</tbody></table>`;
+ html(el,s);
+}
+function renderLog(){html($('#log'),S.log.slice(0,100).map(l=>`<li class="${l.k}"><b>${l.d}日目</b>${esc(l.msg)}</li>`).join(''))}
+function suitTable(){
+ const F=SIM.typ(S,'F'),ms=S.P.minSuit/100;$('#msv').textContent=S.P.minSuit+'%';
+ html($('#tSuit thead'),`<tr><th>農場</th><th>気温</th><th>降水</th><th>標高</th><th>灌漑</th>${CROPS.map(c=>`<th><span class="sw" style="background:${c.c}"></span>${c.n}</th>`).join('')}<th>栽培可</th></tr>`);
+ html($('#tSuit tbody'),F.map(f=>`<tr data-id="${f.id}"><td><b>${esc(f.name)}</b></td><td>${f.temp.toFixed(1)}℃</td><td>${Math.round(f.rain)}</td><td>${Math.round(f.alt)} m</td><td>${f.irr?'あり':'—'}</td>${CROPS.map((c,i)=>{const v=f.suit[i],a=v>=ms?.25+.75*v:.12;return`<td class="c${f.cur===c.k?' cur':''}" style="background:${c.c}${Math.round(a*255).toString(16).padStart(2,'0')};${v>=ms?'':'color:var(--mute);font-weight:400'}${f.plan===c.k?';outline:2px dashed var(--ink);outline-offset:-3px':''}">${v>0?Math.round(v*100)+'%':'—'}</td>`}).join('')}<td>${f.allowed.length}種</td></tr>`).join(''));
+}
+$('#tSuit').addEventListener('click',e=>{const tr=e.target.closest('tr[data-id]');if(!tr)return;sel=S.nodes[+tr.dataset.id];setMode('sel','');renderDetail();$('#map').scrollIntoView({behavior:'smooth',block:'center'})});
+function trLine(){
+ const h=last(),cnt=[0,0,0,0];for(const e of S.edges)cnt[e.wx]++;
+ const moving=S.trucks.filter(t=>t.state==='move').length,stall=S.trucks.filter(t=>t.stall&&t.state==='move').length;
+ html($('#trLine'),`平均走行速度 <b>${h?h.spd.toFixed(1):'—'} km/h</b>（設定 ${S.P.speed} km/h、直近120日）<br>今日の道路：晴れ ${cnt[0]}・雨 ${cnt[1]}・雪 ${cnt[2]}・凍結 ${cnt[3]} 区間<br>寸断中 ${h?h.closed:0} 区間・到達できる地点の組 ${h?pc(h.netReach):'—'}・鉄道の走行割合 ${h?pc(h.railShare):'—'}・混載の便 ${h?pc(h.mixShare):'—'}<br>走行中 ${moving} 台${stall?`・<span class="ng">燃料不足・寸断で停止 ${stall} 台</span>`:''}<br><button id="cut" style="margin-top:8px">道路を1本ランダムに寸断する（14日）</button>`);
+ $('#cut').onclick=()=>{const e=SIM.cutRandom(S);if(e){say(S.nodes[e.a].name+'〜'+S.nodes[e.b].name+'を寸断しました');renderLog();trLine()}};
+}
+let slow=0;
+function soilPanel(){
+ const h=last();if(!h)return;const F=SIM.typ(S,'F').filter(f=>f.allowed.length);
+ html($('#soilLine'),`平均：N ${h.poolN.toFixed(0)}・P ${h.poolP.toFixed(0)}・K ${h.poolK.toFixed(0)} kg/ha、土壌炭素 ${h.soc.toFixed(1)} t/ha<br>窒素の溶脱 ${(h.leach*365/1000).toFixed(1)} t/年・N2O ${(h.n2o*365).toFixed(0)} t-CO2換算/年・土壌炭素の変化 ${h.socCO2<=0?'吸収 '+(-h.socCO2*365).toFixed(0):'放出 '+(h.socCO2*365).toFixed(0)} t-CO2/年（直近120日から年換算）`);
+ html($('#tSoil tbody'),F.map(f=>`<tr><td>${esc(f.name)}</td><td>${f.N.toFixed(0)}</td><td>${f.Pp.toFixed(0)}</td><td>${f.Kp.toFixed(0)}</td><td>${f.soc.toFixed(1)}</td><td>${f.lastLeach!=null?f.lastLeach.toFixed(0):'—'}</td></tr>`).join(''));
+}
+function econPanel(){
+ const h=last();if(!h||!S.price)return;
+ const F=SIM.typ(S,'F'),w=S.win.slice(-30),n=Math.max(1,w.length),sm=f=>w.reduce((s,x)=>s+f(x),0),pop=SIM.popT(S)*1000;
+ const man=v=>(v/1e4).toLocaleString(undefined,{maximumFractionDigits:0})+'万円';
+ const act=F.filter(f=>!f.exited&&(f.allowed.length||f.herd));
+ const items=[[h.priceIdx.toFixed(2),'食料価格指数（平常＝1.00）'],[man(h.profAvg),'農場の平均利益（直近1年）'],[act.filter(f=>f.prof12>0).length+'/'+act.length,'黒字の農場'],[h.exited+'か所','離農した農場'],
+  [Math.round(sm(x=>x.hFarm)/n*365/1000)+'千時間','農作業の労働（年換算）'],[Math.round(sm(x=>x.hDrive)/n*365/1000)+'千時間','トラック運転の労働（年換算）'],[man(sm(x=>x.logiCost)/n*365),'物流の費用（年換算）'],[Math.round(sm(x=>x.foodSpend)/n/pop)+'円','1人1日の食費'],[pc(h.selfS),'食料自給率（カロリー、120日）'],[h.impT.toFixed(1)+' / '+h.expT.toFixed(1)+' t','1日の輸入／輸出'],[man(h.tradeBal),'貿易収支（年換算）'],[h.shock>0?'<span class="ng">途絶中（あと'+h.shock+'日）</span>':(S.P.trade?'通常':'取引なし'),'輸入の状況']];
+ html($('#ek'),items.map(i=>`<div><b>${i[0]}</b><span>${i[1]}</span></div>`).join(''));
+ html($('#tFarm tbody'),F.map(f=>{const what=[f.cur?CI[f.cur].n+'（生育中）':f.plan?CI[f.plan].n+'（準備）':'—',f.herd?'家畜'+f.herd:''].filter(Boolean).join('・');
+  const cap=f.plan||f.cur?Math.round(SIM.laborCap(S,f,CI[f.plan||f.cur]))+' ha':'—';
+  const stt=f.exited?'<span class="ng">離農</span>':!(f.allowed.length||f.herd)?'休耕':f.loss?`<span class="ng">赤字${f.loss}年</span>`:S.day<365?'—':f.prof12>0?'<span class="ok">黒字</span>':'<span class="ng">赤字</span>';
+  return`<tr><td>${esc(f.name)}</td><td>${what}</td><td>${f.workers}人</td><td>${cap}</td><td>${man(f.prof12||0)}</td><td>${man(f.revY||0)}</td><td>${man(f.costY||0)}</td><td>${stt}</td></tr>`}).join(''));
+ const pr=S.price,yen=v=>Math.round(v).toLocaleString()+'円';
+ const rows=[...FOODS.map((f,j)=>[f.n+'（小売 /t）',f.retail,f.retail*pr.food[j]]),...CROPS.map((c,i)=>[c.n+'（農家出荷 /t）',c.price,pr.crop[i]]),['化学肥料 /t',K.pChem,pr.chem],['軽油 /GJ',K.pDiesel,pr.diesel],['系統電力 /GJ',K.pGrid,pr.grid]];
+ html($('#tPrice tbody'),rows.map(r=>`<tr><td>${r[0]}</td><td>${yen(r[1])}</td><td>${yen(r[2])}</td><td class="${r[2]/r[1]>1.3?'ng':''}">×${(r[2]/r[1]).toFixed(2)}</td></tr>`).join(''));
+}
+function updateDaily(all){kpis();drawCharts();dyn();renderLog();trLine();if(all||++slow%4===0){nutTables();resPanel();suitTable();econPanel();soilPanel()}}
+
+/* params table */
+html($('#tParam tbody'),CROPS.map(c=>`<tr><td><span class="sw" style="background:${c.c}"></span>${c.n}</td><td>${c.labor}</td><td>${c.price.toLocaleString()}</td><td>${c.sow.map(w=>xun(w[0])+'〜'+xun(w[1])).join('、')}</td><td>${c.gdd}℃日（${c.tb}℃）</td><td>${c.frost}℃</td><td>${c.cwr}</td><td>${c.t[0]}〜${c.t[2]}（最適${c.t[1]}）</td><td>${c.p[0]}〜${c.p[1]}</td><td>${c.alt}</td><td>${c.y}</td><td>${c.days}</td><td>${c.seed}</td><td>${c.npk.join('-')}${c.fix?'（窒素固定）':''}</td><td>${c.st[0]}〜${c.st[1]}</td><td>${c.nut.join('・')}</td><td>${c.diet||'加工品として'}</td></tr>`).join(''));
+html($('#tProd tbody'),PROD.map(p=>`<tr><td><span class="sw" style="background:${p.c}"></span>${p.n}</td><td>${p.src?CI[p.src].n:'家畜'}</td><td>${p.src?Math.round(p.yld*100)+'%':'—'}</td><td>${p.src?Math.round(p.feed*100)+'%':'—'}</td><td>${p.src?p.gj:'—'}</td><td>${p.st[0]}〜${p.st[1]}</td><td>${p.nut.join('・')}</td><td>${p.diet}</td></tr>`).join(''));
+
+/* uncertainty */
+const MET=[['持続可能性指数',h=>h.idx,v=>v.toFixed(1)],['栄養の供給率',h=>h.nutAvg,pc],['栄養の持続率',h=>h.persAvg,pc],['食料自給率',h=>h.selfS,pc],['食料価格指数',h=>h.priceIdx,v=>v.toFixed(2)],['黒字の農場の割合',h=>h.profS,pc],['平均土壌肥沃度',h=>h.soil,v=>v.toFixed(2)],['CO2換算排出（t/日）',h=>h.co2,v=>v.toFixed(1)]];
+function runBatch(jobs,onDone,stEl){
+ const was=running;running=false;let k=0,T=null,out=[];
+ const next=()=>{
+  if(!T){if(k>=jobs.length){running=was;onDone(out);return}const jb=jobs[k];jb.pre&&jb.pre();T={S:SIM.build(jb.P,CUSTOM),jb}}
+  const t0=performance.now();while(T.S.day<T.jb.days&&performance.now()-t0<30)SIM.tick(T.S);
+  stEl.textContent=(k+1)+'/'+jobs.length+' 実行中（'+T.S.day+'/'+T.jb.days+'日）';
+  if(T.S.day>=T.jb.days){const H=T.S.hist.slice(-365);out.push(MET.map(m=>H.reduce((s,h)=>s+m[1](h),0)/H.length));T.jb.post&&T.jb.post();T=null;k++}
+  setTimeout(next,0);
+ };next();
+}
+const qt=(a,q)=>{const b=a.slice().sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.max(0,Math.round(q*(b.length-1))))]};
+$('#mcGo').addEventListener('click',()=>{
+ const n=+$('#mcN').value,y=+$('#mcY').value,btn=$('#mcGo');btn.disabled=true;
+ runBatch(Array.from({length:n},(_,i)=>({P:{...P,mc:i+1},days:365*y})),out=>{
+  html($('#tMC tbody'),MET.map((m,j)=>{const a=out.map(o=>o[j]),mean=a.reduce((s,v)=>s+v,0)/a.length;return`<tr><td>${m[0]}</td><td><b>${m[2](mean)}</b></td><td>${m[2](qt(a,.1))}</td><td>${m[2](qt(a,.9))}</td><td>${m[2](Math.min(...a))}</td><td>${m[2](Math.max(...a))}</td></tr>`}).join(''));
+  $('#mcSt').textContent=n+'回×'+y+'年 完了';btn.disabled=false;
+ },$('#mcSt'));
+});
+const SENS=[['K','kSoc','土壌炭素の分解率'],['K','fixHa','固定費'],['K','feedKg','家畜の飼料量'],['K','animKg','家畜の生産量'],['K','storeGJ','冷蔵の電力'],['K','dMJ','ディーゼル車の燃費'],['K','compYield','食品残渣の堆肥化率'],['P','saveF','自家採種の倍率'],['P','stockDays','備蓄目標'],['P','river','河川流量'],['P','workers','働き手'],['P','elastic','価格の感応度'],['P','disaster','災害の起きやすさ']];
+$('#saGo').addEventListener('click',()=>{
+ const btn=$('#saGo');btn.disabled=true;const days=730,jobs=[{P:{...P,mc:1},days}];
+ for(const [o,k] of SENS)for(const f of [.8,1.2]){
+  if(o==='K'){let old;jobs.push({P:{...P,mc:1},days,pre:()=>{old=K[k];K[k]=old*f},post:()=>{K[k]=old}})}
+  else{const Q={...P,mc:1};Q[k]=k==='workers'?Math.max(1,Math.round(P[k]*f)):P[k]*f;jobs.push({P:Q,days})}
+ }
+ runBatch(jobs,out=>{
+  const b=out[0],rows=SENS.map((s2,i)=>({n:s2[2],lo:out[1+2*i][0]-b[0],hi:out[2+2*i][0]-b[0],nlo:out[1+2*i][1]-b[1],nhi:out[2+2*i][1]-b[1]})).sort((x,y)=>Math.max(Math.abs(y.lo),Math.abs(y.hi))-Math.max(Math.abs(x.lo),Math.abs(x.hi)));
+  const mx=Math.max(1,...rows.map(r=>Math.max(Math.abs(r.lo),Math.abs(r.hi))));
+  const bar=(v,side)=>{const w=(Math.abs(v)/mx*100).toFixed(0),col=v>=0?COL.crop:COL.alert;return side==='l'?`<div class="l"><i style="width:${v<0?w:0}%;background:${col}"></i></div>`:`<div class="r"><i style="width:${v>=0?w:0}%;background:${col}"></i></div>`};
+  html($('#tor'),`<span class="hd">定数（±20%）</span><span class="hd" style="text-align:end">指数が下がる</span><span class="hd">指数が上がる</span><span class="hd">−20% / +20%</span>`+rows.map(r=>`<span>${r.n}</span>${bar(Math.min(r.lo,r.hi,0),'l')}${bar(Math.max(r.lo,r.hi,0),'r')}<span>${(r.lo>=0?'+':'')+r.lo.toFixed(1)} / ${(r.hi>=0?'+':'')+r.hi.toFixed(1)}</span>`).join('')+`<span class="note" style="grid-column:1/-1">基準の指数 ${b[0].toFixed(1)}（2年目の平均）。数値は指数の変化（ポイント）。</span>`);
+  $('#saSt').textContent='完了';btn.disabled=false;
+ },$('#saSt'));
+});
+
+/* data import */
+const LOADED={grid:null,nodes:null,edges:null};
+function parseCSV(t){
+ const rows=[];let row=[],f='',q=false;
+ for(let i=0;i<t.length;i++){const ch=t[i];
+  if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+  else if(ch==='"')q=true;else if(ch===','||ch==='\t'){row.push(f);f=''}else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;row.push(f);f='';if(row.some(v=>v.trim()!==''))rows.push(row);row=[]}else f+=ch}
+ row.push(f);if(row.some(v=>v.trim()!==''))rows.push(row);
+ const h=(rows.shift()||[]).map(x=>x.trim().replace(/^\ufeff/,'').toLowerCase());
+ return rows.map(r=>Object.fromEntries(h.map((k,i)=>[k,(r[i]||'').trim()])));
+}
+const pick1=(o,names)=>{for(const n of names)if(o[n]!=null&&o[n]!=='')return o[n];return null};
+const num=v=>v==null?null:+String(v).replace(/,/g,'');
+const COLS={x:['x','x_km'],y:['y','y_km'],lon:['lon','lng','longitude','経度'],lat:['lat','latitude','緯度'],alt:['alt','elevation','elev','標高'],temp:['temp','temperature','気温','年平均気温'],rain:['rain','precip','precipitation','降水量','年降水量'],type:['type','種類'],name:['name','名前','名称'],area:['area','面積'],pop:['pop','人口'],cap:['cap','容量'],irr:['irr','灌漑'],herd:['herd','家畜'],ac:['ac','空調'],proc:['proc','加工'],plant:['plant','肥料工場'],port:['port','港'],from:['from','起点','a'],to:['to','終点','b']};
+const TY={'農場':'F','f':'F','farm':'F','倉庫':'W','w':'W','warehouse':'W','市場':'M','m':'M','market':'M'};
+function toKm(list){
+ const ll=list.filter(o=>o.lat!=null&&o.lon!=null);if(!ll.length)return;
+ const all=[...(LOADED.grid||[]),...(LOADED.nodes||[]),...list].filter(o=>o.lat!=null);
+ const lon0=Math.min(...all.map(o=>o.lon)),lat1=Math.max(...all.map(o=>o.lat)),latm=all.reduce((s2,o)=>s2+o.lat,0)/all.length;
+ for(const src of [LOADED.grid,LOADED.nodes,list])if(src)for(const o of src)if(o.lat!=null){o.x=(o.lon-lon0)*111.32*Math.cos(latm*Math.PI/180);o.y=(lat1-o.lat)*110.57}
+}
+function readFile(inp,cb){const f=inp.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{cb(String(rd.result))}catch(e){dataSt('読み込めませんでした：'+e.message,true)}};rd.readAsText(f)}
+function dataSt(m,bad){html($('#dataSt'),(bad?'<span class="ng">':'')+esc(m)+(bad?'</span>':''));}
+function summary2(){const g=LOADED.grid,n=LOADED.nodes,e=LOADED.edges;dataSt(`読み込み済み：グリッド ${g?g.length+'点':'なし'}・施設 ${n?n.length+'か所（農場'+n.filter(o=>o.type==='F').length+'・倉庫'+n.filter(o=>o.type==='W').length+'・市場'+n.filter(o=>o.type==='M').length+'）':'なし'}・道路 ${e?e.length+'本':'なし（自動）'}${CUSTOM?'。いまは読み込んだ地図で動いています':''}`)}
+$('#fGrid').addEventListener('change',e=>readFile(e.target,t=>{
+ const r=parseCSV(t).map(o=>({x:num(pick1(o,COLS.x)),y:num(pick1(o,COLS.y)),lon:num(pick1(o,COLS.lon)),lat:num(pick1(o,COLS.lat)),alt:num(pick1(o,COLS.alt)),temp:num(pick1(o,COLS.temp)),rain:num(pick1(o,COLS.rain))}));
+ const ok=r.filter(o=>(o.x!=null&&o.y!=null||o.lat!=null&&o.lon!=null)&&o.alt!=null&&!isNaN(o.alt));if(ok.length<3)throw new Error('標高と座標のある行が3行未満です');
+ toKm(ok);LOADED.grid=ok;summary2()}));
+$('#fNode').addEventListener('change',e=>readFile(e.target,t=>{
+ const r=parseCSV(t).map(o=>{const ty=TY[String(pick1(o,COLS.type)||'').toLowerCase()];return{type:ty,name:pick1(o,COLS.name),x:num(pick1(o,COLS.x)),y:num(pick1(o,COLS.y)),lon:num(pick1(o,COLS.lon)),lat:num(pick1(o,COLS.lat)),area:num(pick1(o,COLS.area)),pop:num(pick1(o,COLS.pop)),cap:num(pick1(o,COLS.cap)),irr:pick1(o,COLS.irr),herd:num(pick1(o,COLS.herd)),ac:pick1(o,COLS.ac),proc:pick1(o,COLS.proc),plant:pick1(o,COLS.plant),port:pick1(o,COLS.port)}});
+ const ok=r.filter(o=>o.type&&(o.x!=null&&o.y!=null||o.lat!=null&&o.lon!=null));
+ if(!ok.some(o=>o.type==='F')||!ok.some(o=>o.type==='W')||!ok.some(o=>o.type==='M'))throw new Error('農場・倉庫・市場がそれぞれ1か所以上必要です');
+ const seen={};for(const o of ok){let n=o.name||({F:'農場',W:'倉庫',M:'市場'}[o.type]);while(seen[n])n+='′';seen[n]=1;o.name=n}
+ ok.sort((a,b)=>'WMF'.indexOf(a.type)-'WMF'.indexOf(b.type));
+ toKm(ok);LOADED.nodes=ok;summary2()}));
+$('#fEdge').addEventListener('change',e=>readFile(e.target,t=>{LOADED.edges=parseCSV(t).map(o=>({a:pick1(o,COLS.from),b:pick1(o,COLS.to),type:pick1(o,COLS.type)==='鉄道'||pick1(o,COLS.type)==='rail'?'rail':'road'})).filter(o=>o.a&&o.b);summary2()}));
+function applyScenario(js){const o=JSON.parse(js);if(o.P)for(const k in o.P)if(k in P)P[k]=o.P[k];CUSTOM={nodes:o.nodes,edges:o.edges,grid:o.grid};preName='読み込んだシナリオ';syncCtls();rebuild();dataSt('シナリオを読み込みました（施設'+o.nodes.length+'か所）')}
+$('#fJson').addEventListener('change',e=>readFile(e.target,t=>applyScenario(t)));
+$('#dPaste').addEventListener('click',()=>{try{applyScenario($('#jsonIn').value)}catch(e){dataSt('JSONを読み込めませんでした：'+e.message,true)}});
+$('#dBuild').addEventListener('click',()=>{
+ if(!LOADED.nodes&&!LOADED.grid){dataSt('先にCSVを読み込んでください',true);return}
+ let nodes=LOADED.nodes;
+ if(!nodes){const ex=SIM.exportScenario(S);nodes=ex.nodes;dataSt('施設は今の地図のものを使います')}
+ CUSTOM={grid:LOADED.grid,nodes:nodes.map(o=>({...o,x:o.x,y:o.y})),edges:LOADED.edges};preName='読み込んだ地域';rebuild();summary2();
+ $('#map').scrollIntoView({behavior:'smooth',block:'center'});
+});
+$('#dFix').addEventListener('click',()=>{CUSTOM=SIM.exportScenario(S);dataSt('今の地図（施設の位置・設備・道路）を固定しました。シナリオ比較・モンテカルロ・感度分析もこの地図で行います')});
+$('#dReset').addEventListener('click',()=>{CUSTOM=null;preName='バランス型';rebuild();dataSt('架空の地図に戻しました')});
+$('#dCopy').addEventListener('click',async()=>{const js=JSON.stringify({...SIM.exportScenario(S),P});try{await navigator.clipboard.writeText(js);dataSt('シナリオをクリップボードにコピーしました（'+Math.round(js.length/1024)+' KB）')}catch(e){$('#jsonIn').value=js;dataSt('コピーできなかったため、下の欄に書き出しました。選択してコピーしてください')}});
+$('#dTpl').addEventListener('click',()=>{const el=$('#tpl');el.hidden=!el.hidden;el.textContent='【地形・気候グリッド】\n経度,緯度,標高,年平均気温,年降水量\n140.10,36.20,30,14.8,1300\n140.30,36.20,250,13.5,1450\n…\n\n【施設】\n種類,名前,経度,緯度,面積,人口,容量,灌漑,家畜,空調,加工,肥料工場,港\n倉庫,中央倉庫,140.20,36.10,,,3000,,,1,1,1,1\n市場,北市場,140.25,36.30,,12,,,,,,,\n農場,東農場,140.40,36.15,180,,,1,120,,,,\n\n【道路（任意）】\n起点,終点,種類\n中央倉庫,北市場,道路\n中央倉庫,東農場,鉄道\n\n※ km座標なら「x,y」（x：東向き、y：南向き）の列を使います。人口は千人単位、面積はha、容量はt、灌漑などは1/0。'});
+
+/* compare */
+const rows=[];
+function addRow(label,r){if(!r)return;rows.push({label,...r});html($('#cmpt tbody'),rows.map(r=>`<tr><td>${esc(r.label)}</td><td>${r.day}</td><td><b>${r.idx.toFixed(0)}</b></td><td>${r.reach==null?'未達':r.reach+'日目'}</td><td>${pc(r.nut)}</td><td>${pc(r.pers)}</td><td>${r.soil.toFixed(2)}</td><td>${pc(r.ren)}</td><td>${yrs(r.minY)}</td><td>${Math.round(r.co2).toLocaleString()} t</td></tr>`).join(''))}
+$('#rec').addEventListener('click',()=>addRow(preName+'（実行中）',SIM.summary(S)));
+$('#cmp').addEventListener('click',()=>{
+ const btn=$('#cmp');btn.disabled=true;const list=Object.values(PRE);let k=0,T=null;const days=1095;
+ const next=()=>{
+  if(!T){if(k>=list.length){$('#cmpst').textContent='完了';btn.disabled=false;return}const v=list[k],Q={...P};for(const x in v)if(x!=='label')Q[x]=v[x];T=SIM.build(Q,CUSTOM)}
+  const t0=performance.now();while(T.day<days&&performance.now()-t0<30)SIM.tick(T);
+  $('#cmpst').textContent=list[k].label+'：'+T.day+'/'+days+'日';
+  if(T.day>=days){addRow(list[k].label+'（3年）',SIM.summary(T));T=null;k++}
+  setTimeout(next,0);
+ };next();
+});
+
+function rebuild(){S=SIM.build({...P},CUSTOM);sel=null;roadA=null;acc=0;fit();html($('#detail'),'<h2>地点の詳細</h2><p class="note">地図上の農場・倉庫・市場をクリックすると、気候・設備・在庫を表示し、作付けや設備を変更できます。</p>');updateDaily(true);say('地点をクリックで詳細、ドラッグで移動（気候も変わります）')}
+
+/* loop */
+let lastT=performance.now(),fr=0;
+function frame(now){
+ const dt=Math.min(.1,(now-lastT)/1000);lastT=now;
+ if(running&&!drag){acc+=dt*speed*24;let n=0;const d0=S.day,t0=performance.now();while(acc>=1&&n<4000&&performance.now()-t0<40){SIM.tick(S);acc--;n++}if(acc>2)acc=0;if(S.day!==d0&&(++fr%2===0||speed<=3))updateDaily()}
+ draw();requestAnimationFrame(frame);
+}
+syncCtls();rebuild();requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
